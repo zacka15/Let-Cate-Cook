@@ -32,12 +32,15 @@ export async function usageThisMonth(store,now=new Date()){
 const digest=value=>createHash('sha256').update(String(value)).digest()
 const codeMatches=(given,expected)=>timingSafeEqual(digest(given),digest(expected))
 
-// POST /api/places in preview mode. Header X-Beta-Code must match BETA_ACCESS_CODE.
+// POST /api/places in preview mode. If BETA_ACCESS_CODE is set, header X-Beta-Code must match it.
+// Without it, access relies on the Netlify site being private (team login required).
 export async function handlePreviewPlaces(request,config,{store,fetch=globalThis.fetch,lookup=lookupRestaurant,search=searchNearbyOrganizations}={}){
  if(request.method!=='POST')return json({error:'POST required'},405)
- if(!config.accessCode||config.accessCode.length<12||!config.apiKey||!store)return json({error:'Google Places preview is not configured'},503)
- const code=request.headers.get('x-beta-code')||''
- if(!code||code.length>200||!codeMatches(code,config.accessCode))return json({error:'Enter the beta access code'},401)
+ if((config.accessCode&&config.accessCode.length<12)||!config.apiKey||!store)return json({error:'Google Places preview is not configured'},503)
+ if(config.accessCode){
+  const code=request.headers.get('x-beta-code')||''
+  if(!code||code.length>200||!codeMatches(code,config.accessCode))return json({error:'Enter the beta access code'},401)
+ }
  if(request.headers.get('content-type')?.split(';')[0].trim().toLowerCase()!=='application/json')return json({error:'JSON required'},415)
  let command
  try{command=await readCommand(request)}catch(error){return json({error:error instanceof RangeError?'Request too large':'Invalid Google Places request'},error instanceof RangeError?413:400)}

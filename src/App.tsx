@@ -55,12 +55,12 @@ function SignIn() {
   </form>
 }
 
-function PreviewBar({ onSample, onCleared, onCode }: { onSample: () => void; onCleared: () => void; onCode: () => void }) {
-  const [code, setCode] = useState(''); const [hasCode, setHasCode] = useState(Boolean(betaCode.get()))
+function PreviewBar({ onSample, onCleared, onCode, needsCode }: { onSample: () => void; onCleared: () => void; onCode: () => void; needsCode: boolean }) {
+  const [code, setCode] = useState(''); const hasCode = !needsCode
   return <div className="card preview">
     <div><strong>Preview mode.</strong> Everything you add is saved in this browser only. Nothing is sent to anyone, and nothing touches Cate's database.</div>
     <div className="row-inline">
-      {hasCode ? <span className="ok">Google Places unlocked</span> : <form className="row-inline" onSubmit={e => { e.preventDefault(); betaCode.set(code.trim()); setHasCode(true); setCode(''); onCode() }}>
+      {hasCode ? null : <form className="row-inline" onSubmit={e => { e.preventDefault(); betaCode.set(code.trim()); setCode(''); onCode() }}>
         <input type="password" aria-label="Beta access code" placeholder="Beta access code" value={code} onChange={e => setCode(e.target.value)} required />
         <button>Unlock Google Places</button></form>}
       <button className="chip" onClick={onSample}>Load sample restaurant</button>
@@ -72,12 +72,12 @@ function PreviewBar({ onSample, onCleared, onCode }: { onSample: () => void; onC
 function Console() {
   const [restaurants, setRestaurants] = useState<Restaurant[]>([])
   const [selected, setSelected] = useState<string | null>(null)
-  const [blocked, setBlocked] = useState(''); const [usage, setUsage] = useState<Usage | null>(null)
+  const [blocked, setBlocked] = useState(''); const [usage, setUsage] = useState<Usage | null>(null); const [needsCode, setNeedsCode] = useState(false)
   const load = useCallback(async () => {
     const ok = await store.ready(); if (!ok.ok) { setBlocked(ok.reason); return }
     setRestaurants(await store.restaurants())
   }, [])
-  const refreshUsage = useCallback(() => { placesUsage().then(setUsage).catch(() => setUsage(null)) }, [])
+  const refreshUsage = useCallback(() => { placesUsage().then(u => { setUsage(u); setNeedsCode(false) }).catch((e: Error) => { setUsage(null); setNeedsCode(/access code/i.test(e.message)) }) }, [])
   useEffect(() => { void load(); refreshUsage() }, [load, refreshUsage])
   async function loadSample() {
     const id = await store.addRestaurant(SAMPLE_RESTAURANT)
@@ -86,7 +86,7 @@ function Console() {
   if (blocked) return <p className="notice">{blocked}</p>
   const current = restaurants.find(r => r.id === selected)
   return <>
-    {store.mode === 'preview' && <PreviewBar onSample={loadSample} onCleared={() => { setSelected(null); void load() }} onCode={refreshUsage} />}
+    {store.mode === 'preview' && <PreviewBar needsCode={needsCode} onSample={loadSample} onCleared={() => { setSelected(null); void load() }} onCode={refreshUsage} />}
     <div className="grid">
       <section>
         <AddRestaurant onAdded={id => { void load(); setSelected(id); refreshUsage() }} />

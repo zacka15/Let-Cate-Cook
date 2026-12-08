@@ -29,8 +29,7 @@ async function call<T>(body: unknown): Promise<T> {
     if (!token) throw new Error('Sign in first.')
     headers.Authorization = `Bearer ${token}`
   } else {
-    if (!betaCode.get()) throw new Error('Enter the beta access code to use Google Places.')
-    headers['X-Beta-Code'] = betaCode.get()
+    if (betaCode.get()) headers['X-Beta-Code'] = betaCode.get()
   }
   const response = await fetch('/api/places', { method: 'POST', headers, body: JSON.stringify(body) })
   const result = await response.json().catch(() => ({}))

@@ -36,7 +36,13 @@ test('months follow Pacific time',async()=>{
 const config={apiKey:'fictional-key',accessCode:'fictional-beta-code',env:{}}
 const req=(body,headers={})=>new Request('https://beta.example.invalid/api/places',{method:'POST',headers:{'Content-Type':'application/json','X-Beta-Code':'fictional-beta-code',...headers},body:JSON.stringify(body)})
 
-test('preview requires the beta code and a configured key',async()=>{
+test('without a beta code configured, preview runs (the Netlify site itself is private)',async()=>{
+ const store=memoryStore(),lookup=async()=>({placeId:'x',name:'Fictional'})
+ const res=await handlePreviewPlaces(req({action:'restaurant',placeId:'ChIJfictional0001'},{'X-Beta-Code':''}),{...config,accessCode:''},{store,lookup})
+ assert.equal(res.status,200)
+})
+
+test('preview requires the beta code when one is configured, and a key',async()=>{
  const store=memoryStore(),lookup=async()=>assert.fail('Google must not be called')
  assert.equal((await handlePreviewPlaces(req({action:'restaurant',placeId:'ChIJfictional0001'},{'X-Beta-Code':'wrong'}),config,{store,lookup})).status,401)
  assert.equal((await handlePreviewPlaces(req({action:'restaurant',placeId:'ChIJfictional0001'},{'X-Beta-Code':''}),config,{store,lookup})).status,401)
