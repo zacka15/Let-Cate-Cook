@@ -1,5 +1,6 @@
 import {timingSafeEqual,createHash} from 'node:crypto'
 import {lookupRestaurant,searchNearbyOrganizations,searchTerritory,monthlyCaps,PlacesError} from './google-places.mjs'
+import {researchProspect,verifyEmail} from './research.mjs'
 import {readCommand,json,STATUS} from './google-places-http.mjs'
 
 // Preview mode: no database. Access is a shared beta code; the monthly cap is a
@@ -25,16 +26,19 @@ export function blobReserve(store,caps,{now=()=>new Date(),attempts=8}={}){
 
 export async function usageThisMonth(store,now=new Date()){
  const month=billingMonth(now),out={}
- for(const sku of ['nearby_pro','details_enterprise','text_pro']){const v=await store.get(`${month}/${sku}`,{type:'json',consistency:'strong'});out[sku]=Number.isInteger(v?.used)?v.used:0}
+ for(const sku of ['nearby_pro','details_enterprise','text_pro','reoon']){const v=await store.get(`${month}/${sku}`,{type:'json',consistency:'strong'});out[sku]=Number.isInteger(v?.used)?v.used:0}
  return out
 }
+
+// Reoon is paid per check: default 300 a month, adjustable with REOON_MONTHLY_CAP.
+export const reoonCap=env=>{const v=Number(env.REOON_MONTHLY_CAP);return Number.isInteger(v)&&v>=0&&v<=10000?v:300}
 
 const digest=value=>createHash('sha256').update(String(value)).digest()
 const codeMatches=(given,expected)=>timingSafeEqual(digest(given),digest(expected))
 
 // POST /api/places in preview mode. If BETA_ACCESS_CODE is set, header X-Beta-Code must match it.
 // Without it, access relies on the Netlify site being private (team login required).
-export async function handlePreviewPlaces(request,config,{store,fetch=globalThis.fetch,lookup=lookupRestaurant,search=searchNearbyOrganizations,territory=searchTerritory}={}){
+export async function handlePreviewPlaces(request,config,{store,fetch=globalThis.fetch,lookup=lookupRestaurant,search=searchNearbyOrganizations,territory=searchTerritory,research=researchProspect,verify=verifyEmail}={}){
  if(request.method!=='POST')return json({error:'POST required'},405)
  if((config.accessCode&&config.accessCode.length<12)||!config.apiKey||!store)return json({error:'Google Places preview is not configured'},503)
  if(config.accessCode){
@@ -44,9 +48,11 @@ export async function handlePreviewPlaces(request,config,{store,fetch=globalThis
  if(request.headers.get('content-type')?.split(';')[0].trim().toLowerCase()!=='application/json')return json({error:'JSON required'},415)
  let command
  try{command=await readCommand(request)}catch(error){return json({error:error instanceof RangeError?'Request too large':'Invalid Google Places request'},error instanceof RangeError?413:400)}
- const caps=monthlyCaps(config.env||{})
+ const caps={...monthlyCaps(config.env||{}),reoon:reoonCap(config.env||{})}
  try{
   if(command.action==='usage')return json({usage:await usageThisMonth(store),caps})
+  if(command.action==='research')return json(await research({placeId:command.placeId},{apiKey:config.apiKey,fetch,reserve:blobReserve(store,caps)}))
+  if(command.action==='verify')return json(await verify(command.email,{reoonKey:config.reoonKey,fetch,reserve:blobReserve(store,caps)}))
   const options={apiKey:config.apiKey,fetch,reserve:blobReserve(store,caps)}
   const center={latitude:command.latitude,longitude:command.longitude}
   const result=command.action==='restaurant'?{restaurant:await lookup(command.placeId,options)}

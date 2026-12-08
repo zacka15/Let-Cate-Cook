@@ -16,7 +16,7 @@ const devStore = {
 }
 
 export default defineConfig(({ mode }) => {
-  const env = loadEnv(mode, process.cwd(), ['VITE_', 'SUPABASE_', 'GOOGLE_', 'CATE_', 'BETA_'])
+  const env = loadEnv(mode, process.cwd(), ['VITE_', 'SUPABASE_', 'GOOGLE_', 'CATE_', 'BETA_', 'REOON_'])
   return {
     plugins: [react(), {
       name: 'local-api',
@@ -30,7 +30,7 @@ export default defineConfig(({ mode }) => {
             const caps = { CATE_PLACES_NEARBY_MONTHLY_CAP: env.CATE_PLACES_NEARBY_MONTHLY_CAP, CATE_PLACES_DETAILS_MONTHLY_CAP: env.CATE_PLACES_DETAILS_MONTHLY_CAP, CATE_PLACES_TEXT_MONTHLY_CAP: env.CATE_PLACES_TEXT_MONTHLY_CAP }
             const response = env.SUPABASE_SERVICE_ROLE_KEY
               ? await handleGooglePlaces(request, { url: env.VITE_SUPABASE_URL || '', anonKey: env.VITE_SUPABASE_ANON_KEY || '', serviceKey: env.SUPABASE_SERVICE_ROLE_KEY, apiKey: env.GOOGLE_PLACES_API_KEY || '', env: caps })
-              : await handlePreviewPlaces(request, { apiKey: env.GOOGLE_PLACES_API_KEY || '', accessCode: env.BETA_ACCESS_CODE || '', env: caps }, { store: devStore })
+              : await handlePreviewPlaces(request, { apiKey: env.GOOGLE_PLACES_API_KEY || '', reoonKey: env.REOON_API_KEY || '', accessCode: env.BETA_ACCESS_CODE || '', env: caps }, { store: devStore })
             res.statusCode = response.status; response.headers.forEach((v, k) => res.setHeader(k, v)); res.end(await response.text())
           } catch { res.statusCode = 503; res.setHeader('Content-Type', 'application/json'); res.end(JSON.stringify({ error: 'Google Places search failed' })) }
         })

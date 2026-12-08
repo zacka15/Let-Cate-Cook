@@ -90,6 +90,49 @@ export const BUYERS: Record<string, Buyer> = {
 
 const TIER_LABEL: Record<string, string> = { under_20: 'under $20', '20_to_45': '$20–45', over_45: 'over $45' }
 
+export type Profile = { style: 'upscale' | 'casual' | 'mid'; cuisine: string; label: string }
+
+// What kind of restaurant this is, from Cate's tier and Google's types and price level.
+export function restaurantProfile(r: Restaurant): Profile {
+  const t = r.google_types || []
+  const cuisine = t.find(x => x.endsWith('_restaurant') && x !== 'restaurant')?.replace('_restaurant', '').replace(/_/g, ' ')
+    ?? (t.includes('steak_house') ? 'steak' : t.includes('bakery') ? 'bakery' : t.includes('cafe') ? 'cafe' : '')
+  const pricey = r.price_tier === 'over_45' || ['PRICE_LEVEL_EXPENSIVE', 'PRICE_LEVEL_VERY_EXPENSIVE'].includes(r.google_price_level || '') || t.includes('steak_house') || t.includes('fine_dining_restaurant')
+  const cheap = r.price_tier === 'under_20' || ['PRICE_LEVEL_INEXPENSIVE'].includes(r.google_price_level || '') || ['fast_food_restaurant', 'barbecue_restaurant', 'pizza_restaurant', 'sandwich_shop', 'mexican_restaurant', 'hamburger_restaurant'].some(x => t.includes(x))
+  const style = r.price_tier === 'over_45' ? 'upscale' : r.price_tier === 'under_20' ? 'casual' : pricey ? 'upscale' : cheap ? 'casual' : 'mid'
+  const label = `${style === 'upscale' ? 'upscale' : style === 'casual' ? 'casual' : 'mid-priced'}${cuisine ? ' ' + cuisine : ''} restaurant`
+  return { style, cuisine, label }
+}
+
+// How much each buyer type leans toward an upscale or a casual restaurant.
+const STYLE_WEIGHT: Record<string, { upscale: number; casual: number }> = {
+  corporate_office: { upscale: 14, casual: 2 }, law_firm: { upscale: 14, casual: -2 }, accounting_firm: { upscale: 6, casual: 2 },
+  insurance_agency: { upscale: 0, casual: 4 }, real_estate_office: { upscale: 4, casual: 4 }, bank: { upscale: 2, casual: 2 },
+  car_dealer: { upscale: -4, casual: 8 }, medical_practice: { upscale: -2, casual: 8 }, dental_office: { upscale: -4, casual: 6 },
+  hospital: { upscale: -6, casual: 8 }, physical_therapy: { upscale: -10, casual: 4 }, school: { upscale: -14, casual: 10 },
+  university: { upscale: 0, casual: 6 }, church: { upscale: -10, casual: 8 }, hotel: { upscale: 8, casual: -4 }, event_venue: { upscale: 8, casual: -6 },
+}
+
+// Restaurant-specific angle for each buyer type.
+function angle(p: Profile, buyerType: string, restaurant: string): string | null {
+  const up = p.style === 'upscale', food = p.cuisine ? `${p.cuisine} ` : ''
+  const lines: Record<string, [string, string]> = {
+    corporate_office: [`Client and board dinners, executive lunches and holiday parties catered by ${restaurant}, plus private dining for the leadership team.`, `Crowd-pleasing ${food}lunches for all-hands, trainings and staff appreciation at a per-person price that fits office budgets.`],
+    law_firm: [`Partner and client entertainment: private dining at ${restaurant}, closing dinners, and upscale boxed lunches for depositions.`, `Reliable ${food}boxed lunches for depositions and mediations, ordered on short notice.`],
+    accounting_firm: [`Client appreciation dinners after tax season and partner meetings at ${restaurant}.`, `Tax-season ${food}dinners and Saturday lunches for staff working late.`],
+    hotel: [`Be the hotel's recommended restaurant for group dinners and VIP guests, and cater meetings in hotels without a kitchen.`, `Cater meeting breaks and team meals in hotels without their own kitchen.`],
+    event_venue: [`Join the venue's preferred-caterer list for weddings, galas and corporate events.`, `Offer a casual ${food}option for the venue's lower-budget events and rehearsal dinners.`],
+    hospital: [`Physician and leadership meetings, donor events.`, `${food}meals for night shifts, nurse appreciation and department meetings; easy to feed a big unit.`],
+    school: [`Faculty and donor events.`, `Teacher appreciation, in-service days and team meals with ${food}food kids and staff both like.`],
+    church: [`Weddings and milestone events.`, `Volunteer meals, repasts and youth events with ${food}food that feeds a crowd.`],
+    medical_practice: [`Physician meetings and practice holiday dinners.`, `Rep lunches and staff lunches: ${food}food that travels well and arrives on time.`],
+    car_dealer: [`VIP customer events and manager dinners.`, `${food}food for Saturday sales events and monthly staff lunches.`],
+    university: [`Donor, dean's office and conference dinners.`, `${food}food for athletics, orientation and department events.`],
+  }
+  const pair = lines[buyerType]; if (!pair) return null
+  return up ? pair[0] : p.style === 'casual' ? pair[1] : pair[1]
+}
+
 export type Fit = { score: number; reasons: string[] }
 
 // Fit score 0-100 with plain-language reasons (top score is about 82). A first pass; tune with real results.
@@ -98,6 +141,12 @@ export function fitScore(r: Restaurant, p: Prospect): Fit {
   if (!b) return { score: 30, reasons: ['Found by a general search; buyer type unknown.'] }
   const reasons: string[] = [b.why]
   let score = b.cateringScore
+  const profile = restaurantProfile(r), weight = STYLE_WEIGHT[p.buyer_type || '']
+  if (weight && profile.style !== 'mid') {
+    const w = weight[profile.style]; score += w
+    if (w >= 8) reasons.unshift(`Strong match for an ${profile.label}: ${angle(profile, p.buyer_type || '', r.name) ?? 'they buy at this level.'}`)
+    else if (w <= -8) reasons.unshift(`Weaker match for an ${profile.label}: this kind of organization usually spends less per person.`)
+  }
   const sizePts = { small: 4, medium: 8, large: 12 }[b.size]; score += sizePts
   if (b.size === 'large') reasons.push('Large organization: bigger orders and several people who can book.')
   // Distance matters more for drop-off and boxed meals than for full-service events.
@@ -122,7 +171,10 @@ export type ProspectPlan = { headline: string; occasions: string[]; bookers: str
 export function prospectPlan(r: Restaurant, p: Prospect): ProspectPlan | null {
   const b = BUYERS[p.buyer_type || '']; if (!b) return null
   const nearEnough = p.distance_miles <= (r.service_types.includes('full_service') ? 20 : 10)
-  const sample = nearEnough && b.size !== 'large'
+  const upscale = restaurantProfile(r).style === 'upscale'
+  const sample = upscale && nearEnough
+    ? `Instead of a drop-off, invite the person who books (and a decision-maker) to a tasting at ${r.name}. For offices nearby, a small appetizer or dessert drop works too.`
+    : nearEnough && b.size !== 'large'
     ? `Sample drop: lunch for the ${p.name} team, delivered by ${r.name}, with a short note and an ordering link. Counts toward the restaurant’s 4 a month.`
     : nearEnough
       ? `Sample drop for one group (one department, one team), not the whole organization. Use it to meet the person who books.`
@@ -130,9 +182,11 @@ export function prospectPlan(r: Restaurant, p: Prospect): ProspectPlan | null {
   const offer = b.size === 'large' && ['university', 'hospital', 'event_venue', 'hotel'].includes(p.buyer_type || '')
     ? 'Big relationship: aim for preferred-vendor status, then recurring orders across departments.'
     : b.cateringScore >= 30 ? 'Repeat buyer: aim for a standing weekly or monthly order.' : 'Occasional buyer: aim for their next event, then stay top of mind.'
+  const profile = restaurantProfile(r)
+  const pitch = angle(profile, p.buyer_type || '', r.name)
   return {
     headline: `${b.label}, ${p.distance_miles} mi from ${r.name}`,
-    occasions: b.occasions, bookers: b.bookers, opener: b.opener, sample, timing: b.timing, offer,
+    occasions: b.occasions, bookers: b.bookers, opener: pitch ? `${pitch} ${b.opener}` : b.opener, sample, timing: b.timing, offer,
     followUp: [
       'Day 0: intro email from the sending inbox, naming one specific occasion above.',
       sample.startsWith('Sample drop') ? 'Day 2–5: sample drop, then a same-day thank-you email with the ordering link.' : 'Day 3: invite to a tasting or offer for a specific upcoming event.',

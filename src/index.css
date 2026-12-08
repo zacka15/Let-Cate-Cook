@@ -45,3 +45,5 @@ tr.open td { background: #fbf8f2; }
 .fit { display: inline-block; min-width: 34px; text-align: center; padding: 2px 8px; border-radius: 99px; font-weight: 600; font-size: 13px; }
 .fit-high { background: #dff0d8; color: #2f6b2f; } .fit-mid { background: #fbe7c6; color: #7a4a00; } .fit-low { background: #eee8de; color: #6e675c; }
 .play .link { text-align: left; }
+.contacts p { margin: 4px 0; } .people { list-style: none; padding: 0; } .people li { margin: 8px 0; }
+.chip.small { padding: 2px 8px; font-size: 12px; margin-left: 4px; }

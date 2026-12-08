@@ -60,5 +60,5 @@ test('preview looks up through the cap and reports usage',async()=>{
  assert.equal((await ok.json()).restaurant.name,'Fictional')
  assert.equal((await handlePreviewPlaces(req({action:'restaurant',placeId:'ChIJfictional0001'}),{...config,env},{store,lookup})).status,429)
  const usage=await (await handlePreviewPlaces(req({action:'usage'}),{...config,env},{store,lookup})).json()
- assert.deepEqual(usage,{usage:{nearby_pro:0,details_enterprise:1,text_pro:0},caps:{nearby_pro:4500,details_enterprise:1,text_pro:4500}})
+ assert.deepEqual(usage,{usage:{nearby_pro:0,details_enterprise:1,text_pro:0,reoon:0},caps:{nearby_pro:4500,details_enterprise:1,text_pro:4500,reoon:300}})
 })

@@ -2,7 +2,7 @@ import { configured, supabase } from './supabase'
 
 export type Restaurant = {
   id: string; org_id: string; google_place_id: string; name: string; address: string | null; phone: string | null
-  website: string | null; google_maps_uri: string | null; google_price_level: string | null
+  website: string | null; google_maps_uri: string | null; google_price_level: string | null; google_types?: string[]
   price_tier: string | null; service_types: string[]; cate_offer: string | null; volume_band: string | null; sending_mode: string
   latitude: number | null; longitude: number | null; location_fetched_at: string | null; created_at: string
 }
@@ -10,6 +10,13 @@ export type Prospect = {
   id: string; restaurant_id: string; google_place_id: string; name: string; address: string | null; google_maps_uri: string | null
   primary_type: string | null; segment: 'office' | 'medical' | 'school' | 'partner'; buyer_type: string | null; fit_score: number | null; distance_miles: number; radius_band: number; status: string
   latitude: number | null; longitude: number | null; location_fetched_at: string | null
+  research?: Research | null
+}
+export type Person = { name: string; title: string; source: string; email: string | null; guesses: string[] }
+export type Research = {
+  website: string; phone: string; domain: string; pages: string[]; emails: { email: string; source: string; role: boolean; onDomain: boolean }[]
+  phones: string[]; people: Person[]; pattern: string | null; note: string; checked_at?: string
+  verified?: Record<string, { status: string; safe: boolean; score?: number | null }>
 }
 export type NewRestaurant = Omit<Restaurant, 'id' | 'org_id' | 'created_at' | 'price_tier' | 'service_types' | 'cate_offer' | 'volume_band' | 'sending_mode'>
 export type NewProspect = Omit<Prospect, 'id' | 'status'>

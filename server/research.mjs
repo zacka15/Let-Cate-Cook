@@ -1,0 +1,161 @@
+import {lookup as dnsLookup} from 'node:dns/promises'
+import {isIP} from 'node:net'
+import {PLACES_ORIGIN,PlacesError} from './google-places.mjs'
+
+// Contact research for one prospect: website from Google, then a few pages of that
+// website, looking for who books food (office manager, events, practice manager...).
+// Only public pages on the prospect's own site are read. Nothing is sent to the prospect.
+
+export const CONTACT_FIELDS=['id','displayName','websiteUri','nationalPhoneNumber'].join(',')
+const PAGE_HINT=/contact|about|team|staff|people|leadership|our-firm|attorneys|lawyers|providers|doctors|directory|management|administration|events|meetings|catering|private-dining|group-sales|faculty|office/i
+const MAX_BYTES=400_000
+
+// Titles that usually book catering, best first.
+export const BOOKER_TITLES=[
+ 'office manager','practice manager','practice administrator','firm administrator','office administrator','executive assistant',
+ 'administrative assistant','events coordinator','event coordinator','event manager','events manager','director of events',
+ 'catering manager','director of sales','group sales manager','sales manager','hospitality coordinator','church administrator',
+ 'operations manager','workplace experience','facilities manager','hr manager','human resources manager','marketing coordinator',
+ 'marketing manager','athletic director','school secretary','bookkeeper','principal','general manager','managing partner','owner',
+]
+const ROLE_LOCALS=/^(info|contact|hello|office|admin|support|help|sales|marketing|events?|reception|frontdesk|front\.desk|team|careers|jobs|hr|billing|accounts|noreply|no-reply|webmaster|privacy|media|press|general|mail|inquiries|enquiries)$/i
+
+function privateAddress(ip){
+ if(isIP(ip)===4){
+  const [a,b]=ip.split('.').map(Number)
+  return a===10||a===127||a===0||(a===169&&b===254)||(a===172&&b>=16&&b<=31)||(a===192&&b===168)||(a===100&&b>=64&&b<=127)||a>=224
+ }
+ const v=ip.toLowerCase()
+ return v==='::1'||v==='::'||v.startsWith('fc')||v.startsWith('fd')||v.startsWith('fe80')||v.startsWith('::ffff:')
+}
+
+export async function assertPublicUrl(raw,{lookup=dnsLookup}={}){
+ let url
+ try{url=new URL(raw)}catch{throw new PlacesError('invalid','Not a web address.')}
+ if(!['http:','https:'].includes(url.protocol)||url.username||url.password||(url.port&&!['80','443'].includes(url.port)))throw new PlacesError('invalid','Only normal public websites can be read.')
+ const host=url.hostname.replace(/^\[|\]$/g,'')
+ if(isIP(host)||/\.(local|internal|localhost)$/i.test(host)||host==='localhost')throw new PlacesError('invalid','Only normal public websites can be read.')
+ const addresses=await lookup(host,{all:true}).catch(()=>[])
+ if(!addresses.length||addresses.some(a=>privateAddress(a.address)))throw new PlacesError('invalid','That website could not be reached.')
+ return url
+}
+
+async function fetchPage(raw,{fetch,lookup,timeoutMs=4000}){
+ let url=await assertPublicUrl(raw,{lookup})
+ for(let hop=0;hop<3;hop++){
+  const response=await fetch(url,{redirect:'manual',signal:AbortSignal.timeout(timeoutMs),headers:{'User-Agent':'Mozilla/5.0 (compatible; CateResearch/0.1)','Accept':'text/html'}})
+  if(response.status>=300&&response.status<400&&response.headers.get('location')){url=await assertPublicUrl(new URL(response.headers.get('location'),url).href,{lookup});continue}
+  if(!response.ok||!/text\/html/i.test(response.headers.get('content-type')||''))return null
+  const reader=response.body?.getReader();if(!reader)return null
+  const chunks=[];let size=0
+  for(;;){const {done,value}=await reader.read();if(done)break;size+=value.byteLength;chunks.push(value);if(size>MAX_BYTES){await reader.cancel().catch(()=>{});break}}
+  return {url:url.href,html:Buffer.concat(chunks).toString('utf8')}
+ }
+ return null
+}
+
+const decode=s=>s.replace(/&nbsp;/g,' ').replace(/&amp;/g,'&').replace(/&#39;|&rsquo;|&#8217;/g,'’').replace(/&quot;/g,'"').replace(/&lt;/g,'<').replace(/&gt;/g,'>').replace(/&#64;|&commat;/g,'@').replace(/&#46;/g,'.')
+export function pageText(html){
+ return decode(html.replace(/<(script|style|noscript|svg)[\s\S]*?<\/\1>/gi,' ').replace(/<br\s*\/?>|<\/(p|div|li|h\d|tr|td|section|article|span|a)>/gi,'\n').replace(/<[^>]+>/g,' '))
+  .split('\n').map(l=>l.replace(/\s+/g,' ').trim()).filter(Boolean)
+}
+
+const NAME=/\b([A-Z][a-z’'-]+(?: [A-Z]\.)?(?: [A-Z][a-z’'-]+){1,2})\b/
+const NOT_NAMES=/^(Office|Practice|Executive|Events?|Director|Manager|Sales|General|Managing|Human|Contact|About|Our|The|Meet|Read|Learn|Main|Front|Group|Private|Client|Patient|New|Get|View|Click|Call|Email|Phone|Fax|Suite|Street|Avenue|Chicago|Nashville)\b/
+
+export function extractContacts(pages,domain){
+ const emails=new Map(),phones=new Set(),people=[]
+ for(const {url,html} of pages){
+  for(const m of html.matchAll(/mailto:([^"'?\s>]+)/gi))emails.set(decodeURIComponent(m[1]).toLowerCase(),url)
+  const lines=pageText(html)
+  for(const line of lines){
+   for(const m of line.matchAll(/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g))emails.set(m[0].toLowerCase(),url)
+   for(const m of line.matchAll(/(?:\+1[\s.-]?)?\(?\b\d{3}\)?[\s.-]\d{3}[\s.-]\d{4}\b/g))phones.add(m[0].trim())
+  }
+  lines.forEach((line,i)=>{
+   const lower=line.toLowerCase()
+   if(line.length>160)return
+   const title=BOOKER_TITLES.find(t=>lower.includes(t));if(!title)return
+   // Name on the same line ("Jane Doe, Office Manager") or the line just above or below.
+   for(const candidate of [line,lines[i-1]||'',lines[i+1]||'']){
+    const m=candidate.match(NAME)
+    if(m&&!NOT_NAMES.test(m[1])&&!BOOKER_TITLES.some(t=>m[1].toLowerCase().includes(t))&&m[1].split(' ').length<=3){
+     if(!people.some(p=>p.name===m[1]))people.push({name:m[1],title:title.replace(/\b\w/g,c=>c.toUpperCase()),source:url,line:line.slice(0,140)})
+     break
+    }
+   }
+  })
+ }
+ const all=[...emails.entries()].filter(([e])=>!/\.(png|jpe?g|gif|webp|svg)$/i.test(e)&&!/example\.|sentry|wixpress|godaddy/.test(e)).map(([email,source])=>({email,source,role:ROLE_LOCALS.test(email.split('@')[0]),onDomain:!!domain&&email.endsWith('@'+domain)}))
+ people.sort((a,b)=>BOOKER_TITLES.indexOf(a.title.toLowerCase())-BOOKER_TITLES.indexOf(b.title.toLowerCase()))
+ return {emails:all.slice(0,20),phones:[...phones].slice(0,6),people:people.slice(0,8)}
+}
+
+// Guess the company's email format from personal addresses found on the site.
+export function emailPattern(emails,domain){
+ const locals=emails.filter(e=>e.onDomain&&!e.role).map(e=>e.email.split('@')[0])
+ if(locals.some(l=>/^[a-z]+\.[a-z]+$/.test(l)))return 'first.last'
+ if(locals.some(l=>/^[a-z]+_[a-z]+$/.test(l)))return 'first_last'
+ if(locals.some(l=>/^[a-z][a-z]{3,}$/.test(l)&&l.length>=6))return 'flast'
+ return domain?null:null
+}
+export function candidateEmails(name,domain,pattern){
+ const parts=name.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g,'').replace(/[^a-z ]/g,'').split(' ').filter(p=>p.length>1)
+ if(parts.length<2||!domain)return []
+ const [first,last]=[parts[0],parts[parts.length-1]]
+ const forms={'first.last':`${first}.${last}`,first_last:`${first}_${last}`,flast:`${first[0]}${last}`,first:first}
+ const order=pattern?[pattern,...Object.keys(forms).filter(k=>k!==pattern)]:['first.last','flast','first']
+ return [...new Set(order.map(k=>`${forms[k]}@${domain}`))].slice(0,3)
+}
+
+export async function researchProspect({placeId},{apiKey,fetch=globalThis.fetch,lookup=dnsLookup,reserve}){
+ if(typeof placeId!=='string'||!/^[A-Za-z0-9_-]{10,300}$/.test(placeId))throw new PlacesError('invalid','Unknown prospect.')
+ if(!(await reserve('details_enterprise')))throw new PlacesError('cap_reached','This month’s free-tier limit for Google lookups is used up.')
+ let details
+ try{
+  const r=await fetch(`${PLACES_ORIGIN}/v1/places/${encodeURIComponent(placeId)}`,{headers:{'X-Goog-Api-Key':apiKey,'X-Goog-FieldMask':CONTACT_FIELDS},signal:AbortSignal.timeout(5000)})
+  if(!r.ok)throw new Error(String(r.status))
+  details=await r.json()
+ }catch{throw new PlacesError('unavailable','Google did not return this organization’s website.')}
+ const website=typeof details.websiteUri==='string'?details.websiteUri:''
+ const phone=typeof details.nationalPhoneNumber==='string'?details.nationalPhoneNumber:''
+ if(!website)return {website:'',phone,domain:'',pages:[],emails:[],phones:phone?[phone]:[],people:[],pattern:null,note:'Google has no website for this organization. Call the main number and ask who books food for meetings and events.'}
+ let home
+ try{home=await fetchPage(website,{fetch,lookup})}catch{home=null}
+ const domain=(()=>{try{return new URL(home?.url||website).hostname.replace(/^www\./,'')}catch{return ''}})()
+ const pages=home?[home]:[]
+ if(home){
+  const base=new URL(home.url)
+  const links=[...home.html.matchAll(/<a\b[^>]*href=["']([^"'#]+)["'][^>]*>([\s\S]*?)<\/a>/gi)]
+   .map(m=>{try{return {href:new URL(decode(m[1]),base),text:m[2].replace(/<[^>]+>/g,' ')}}catch{return null}})
+   .filter(l=>l&&l.href.hostname.replace(/^www\./,'')===domain&&(PAGE_HINT.test(l.href.pathname)||PAGE_HINT.test(l.text)))
+  const unique=[...new Map(links.map(l=>[l.href.origin+l.href.pathname,l.href.href])).values()].slice(0,5)
+  const more=await Promise.all(unique.map(u=>fetchPage(u,{fetch,lookup}).catch(()=>null)))
+  pages.push(...more.filter(Boolean))
+ }
+ const found=extractContacts(pages,domain)
+ if(phone&&!found.phones.includes(phone))found.phones.unshift(phone)
+ const pattern=emailPattern(found.emails,domain)
+ const people=found.people.map(p=>{
+  const parts=p.name.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^a-z ]/g,'').split(' ').filter(Boolean)
+  const first=parts[0]||'',last=parts[parts.length-1]||''
+  const listed=found.emails.find(e=>{const local=e.email.split('@')[0];return e.onDomain&&!e.role&&first&&last&&((local.includes(last)&&local.startsWith(first[0]))||local===first||local.startsWith(first+'.'))})
+  return {...p,email:listed?.email||null,guesses:listed?[]:candidateEmails(p.name,domain,pattern)}
+ })
+ return {website:home?.url||website,phone,domain,pages:pages.map(p=>p.url),emails:found.emails,phones:found.phones,people,pattern,
+  note:home?(people.length?'':'No named office manager or events contact on the site. Use the general email or call and ask who books food for meetings.'):'The website could not be read automatically.'}
+}
+
+// Reoon power-mode check for one address. Waits up to 9 seconds (function limit is 10).
+export async function verifyEmail(email,{reoonKey,fetch=globalThis.fetch,reserve}){
+ if(typeof email!=='string'||email.length>254||!/^[^\s@]+@[^\s@]+\.[a-z]{2,}$/i.test(email))throw new PlacesError('invalid','Not an email address.')
+ if(!reoonKey)throw new PlacesError('unavailable','Email verification is not set up yet (REOON_API_KEY).')
+ if(!(await reserve('reoon')))throw new PlacesError('cap_reached','This month’s email verification limit is used up.')
+ let r
+ try{r=await fetch(`https://emailverifier.reoon.com/api/v1/verify?email=${encodeURIComponent(email)}&key=${encodeURIComponent(reoonKey)}&mode=power`,{signal:AbortSignal.timeout(9000)})}
+ catch{return {email,status:'pending',safe:false,note:'Reoon is still checking. Try again in a minute.'}}
+ if(!r.ok)throw new PlacesError('unavailable','Reoon did not accept the request. Check the key and credits.')
+ const j=await r.json().catch(()=>({}))
+ const status=['safe','invalid','disabled','disposable','inbox_full','catch_all','role_account','spamtrap','unknown'].includes(j.status)?j.status:'unknown'
+ return {email,status,safe:j.is_safe_to_send===true,score:Number.isFinite(j.overall_score)?j.overall_score:null}
+}

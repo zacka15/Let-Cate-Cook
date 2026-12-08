@@ -1,4 +1,5 @@
 import { supabase, configured } from './supabase'
+import type { Research } from './store'
 
 export type Segment = 'office' | 'medical' | 'school' | 'partner'
 type Point = { latitude: number; longitude: number }
@@ -14,7 +15,7 @@ export type NearbyOrganization = {
 export type TerritoryOrganization = NearbyOrganization & { buyerType: string }
 export type TerritoryResult = { radiusMiles: number; organizations: TerritoryOrganization[]; requests: number; warnings: string[] }
 export type NearbyResult = { radiusMiles: number; segments: Segment[]; organizations: NearbyOrganization[]; requests: number; warnings: string[] }
-type Sku = 'nearby_pro' | 'details_enterprise' | 'text_pro'
+type Sku = 'nearby_pro' | 'details_enterprise' | 'text_pro' | 'reoon'
 export type Usage = { usage: Record<Sku, number>; caps: Record<Sku, number> }
 
 const CODE_KEY = 'let-cate-cook-beta-code'
@@ -47,3 +48,5 @@ export const searchNearby = (center: Point, radiusMiles: number) =>
 export const searchTerritory = (center: Point, radiusMiles: number) =>
   call<TerritoryResult>({ action: 'territory', latitude: center.latitude, longitude: center.longitude, radiusMiles })
 export const placesUsage = () => call<Usage>({ action: 'usage' })
+export const researchProspect = (placeId: string) => call<Research>({ action: 'research', placeId })
+export const verifyEmail = (email: string) => call<{ email: string; status: string; safe: boolean; score?: number | null; note?: string }>({ action: 'verify', email })

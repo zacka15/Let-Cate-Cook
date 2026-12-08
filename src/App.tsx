@@ -1,8 +1,8 @@
 import { Fragment, useCallback, useEffect, useState, type FormEvent, type ReactNode } from 'react'
 import type { Session } from '@supabase/supabase-js'
 import { configured, supabase } from './supabase'
-import { betaCode, lookupRestaurant, placesUsage, searchTerritory, type Usage } from './places'
-import { clearPreview, store, type Prospect, type Restaurant } from './store'
+import { betaCode, lookupRestaurant, placesUsage, researchProspect, searchTerritory, verifyEmail, type Usage } from './places'
+import { clearPreview, store, type Prospect, type Research, type Restaurant } from './store'
 import { buildStrategy } from './strategy'
 import { BUYERS, fitScore, prospectPlan } from './buyers'
 import { SAMPLE_RESTAURANT, sampleProspects } from './fixtures'
@@ -102,6 +102,7 @@ function Console() {
         {usage && <div className="card small"><h3>Google Places this month</h3>
           <p>Restaurant lookups: {usage.usage.details_enterprise} of {usage.caps.details_enterprise}</p>
           <p>Territory searches: {usage.usage.text_pro ?? 0} of {usage.caps.text_pro ?? 4500}</p>
+          <p>Email checks (Reoon): {usage.usage.reoon ?? 0} of {usage.caps.reoon ?? 300}</p>
           <p className="hint">Caps stay under Google's free tier. Calls stop at the cap.</p></div>}
       </section>
       <section>{current ? <RestaurantDetail key={current.id} restaurant={current} onChanged={() => { void load(); refreshUsage() }} /> : <div className="card muted">Pick a restaurant to see its territory and strategy.</div>}</section>
@@ -117,7 +118,7 @@ function AddRestaurant({ onAdded }: { onAdded: (id: string) => void }) {
       const { restaurant: p } = await lookupRestaurant(placeId.trim())
       const id = await store.addRestaurant({
         google_place_id: p.placeId, name: p.name, address: p.address || null, phone: p.phone || null, website: p.website || null,
-        google_maps_uri: p.mapsUrl || null, google_price_level: p.priceLevel || null,
+        google_maps_uri: p.mapsUrl || null, google_price_level: p.priceLevel || null, google_types: p.types,
         latitude: p.location.latitude, longitude: p.location.longitude, location_fetched_at: new Date().toISOString(),
       })
       setPlaceId(''); onAdded(id)
@@ -219,22 +220,20 @@ function RestaurantDetail({ restaurant: r, onChanged }: { restaurant: Restaurant
           <td>{BUYERS[p.buyer_type || '']?.label ?? SEGMENT_LABEL[p.segment]}</td><td>{p.distance_miles}</td>
           <td><span className={`fit fit-${p.fit.score >= 70 ? 'high' : p.fit.score >= 50 ? 'mid' : 'low'}`}>{p.fit.score}</span></td>
           <td><select aria-label={`Status for ${p.name}`} value={p.status} onChange={e => setStatus(p, e.target.value)}>{Object.entries(STATUSES).map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></td></tr>
-          {open === p.id && <tr className="plan-row"><td colSpan={5}><ProspectPanel restaurant={r} prospect={p} reasons={p.fit.reasons} /></td></tr>}</Fragment>)}
+          {open === p.id && <tr className="plan-row"><td colSpan={5}><ProspectPanel restaurant={r} prospect={p} reasons={p.fit.reasons} onChanged={loadProspects} /></td></tr>}</Fragment>)}
         {!shown.length && <tr><td colSpan={5} className="muted">No organizations yet.</td></tr>}
       </tbody></table>
     </div>
   </>
 }
 
-function ProspectPanel({ restaurant, prospect, reasons }: { restaurant: Restaurant; prospect: Prospect; reasons: string[] }) {
+function ProspectPanel({ restaurant, prospect, reasons, onChanged }: { restaurant: Restaurant; prospect: Prospect; reasons: string[]; onChanged: () => void }) {
   const plan = prospectPlan(restaurant, prospect)
   return <div className="plan">
     <div>
       <h4>Why this prospect</h4>
       <ul>{reasons.map(x => <li key={x}>{x}</li>)}</ul>
-      {plan && <><h4>Who to reach</h4>
-        <ul>{plan.bookers.map(x => <li key={x}>{x}</li>)}</ul>
-        <p className="hint">Contact finding and email verification come next. For now, check their website or call the front desk and ask who books food for meetings and events.</p></>}
+      <Contacts prospect={prospect} bookers={plan?.bookers ?? []} onChanged={onChanged} />
     </div>
     {plan ? <div>
       <h4>Best-guess plan</h4>
@@ -248,4 +247,50 @@ function ProspectPanel({ restaurant, prospect, reasons }: { restaurant: Restaura
       <p className="hint">Based on what organizations of this type usually do. Nothing is sent from here.</p>
     </div> : <p className="muted">No plan yet for this kind of organization.</p>}
   </div>
+}
+
+const VERIFY_LABEL: Record<string, string> = { safe: 'Verified', invalid: 'Invalid', disabled: 'Disabled', disposable: 'Disposable', inbox_full: 'Inbox full', catch_all: 'Catch-all (unconfirmed)', role_account: 'Shared inbox', spamtrap: 'Spam trap: do not use', unknown: 'Unknown', pending: 'Still checking' }
+
+function Contacts({ prospect: p, bookers, onChanged }: { prospect: Prospect; bookers: string[]; onChanged: () => void }) {
+  const [busy, setBusy] = useState(''); const [error, setError] = useState('')
+  const r = p.research
+  async function save(research: Research, safeFound = false) {
+    const status = ['new', 'researching'].includes(p.status) && (safeFound || research.people.length) ? 'contact_found' : p.status === 'new' ? 'researching' : p.status
+    await store.updateProspect(p.id, { research, status }); onChanged()
+  }
+  async function find() {
+    setBusy('find'); setError('')
+    try { const found = await researchProspect(p.google_place_id); await save({ ...found, checked_at: new Date().toISOString(), verified: {} }) }
+    catch (e) { setError(e instanceof Error ? e.message : 'Research failed') } finally { setBusy('') }
+  }
+  async function verify(email: string) {
+    if (!r) return
+    setBusy(email); setError('')
+    try { const v = await verifyEmail(email); await save({ ...r, verified: { ...(r.verified || {}), [email]: { status: v.status, safe: v.safe, score: v.score } } }, v.safe) }
+    catch (e) { setError(e instanceof Error ? e.message : 'Verification failed') } finally { setBusy('') }
+  }
+  const badge = (email: string) => { const v = r?.verified?.[email]; return v ? <span className={`fit ${v.safe ? 'fit-high' : v.status === 'catch_all' || v.status === 'pending' ? 'fit-mid' : 'fit-low'}`}>{VERIFY_LABEL[v.status] ?? v.status}</span> : <button className="chip small" disabled={!!busy} onClick={() => verify(email)}>{busy === email ? 'Checking…' : 'Verify'}</button> }
+  return <>
+    <h4>Who to reach</h4>
+    {!r && <>
+      <p className="hint">Usually: {bookers.join(', ')}.</p>
+      <button disabled={!!busy || p.google_place_id.startsWith('SAMPLE_')} onClick={find}>{busy === 'find' ? 'Reading their website…' : 'Find contacts'}</button>
+      <p className="hint">Gets their website from Google (1 lookup), reads their team and contact pages, and lists who books.</p>
+    </>}
+    {r && <div className="contacts">
+      {r.website && <p><a href={r.website} target="_blank" rel="noreferrer">{r.domain || r.website}</a>{r.phone ? ` · ${r.phone}` : ''}</p>}
+      {r.people.length > 0 && <ul className="people">{r.people.map(person => <li key={person.name}>
+        <strong>{person.name}</strong>, {person.title} <a className="small" href={person.source} target="_blank" rel="noreferrer">source</a>
+        {person.email && <div>{person.email} {badge(person.email)}</div>}
+        {!person.email && person.guesses.length > 0 && <div className="small">Likely email (guessed{r.pattern ? ` from the ${r.pattern} format on their site` : ''}):
+          {person.guesses.map(g => <div key={g}>{g} {badge(g)}</div>)}</div>}
+      </li>)}</ul>}
+      {r.emails.filter(e => e.onDomain || r.emails.length < 4).length > 0 && <><p className="small"><strong>Emails on their site</strong></p>
+        <ul>{r.emails.filter(e => e.onDomain || r.emails.length < 4).slice(0, 6).map(e => <li key={e.email}>{e.email}{e.role ? ' (shared inbox)' : ''} {badge(e.email)}</li>)}</ul></>}
+      {r.phones.length > 0 && <p className="small"><strong>Phone:</strong> {r.phones.slice(0, 3).join(' · ')}</p>}
+      {r.note && <p className="hint">{r.note}</p>}
+      <p className="hint">Checked {r.checked_at ? new Date(r.checked_at).toLocaleDateString() : ''} from {r.pages.length} page{r.pages.length === 1 ? '' : 's'}. <button className="link" disabled={!!busy} onClick={find}>Check again</button></p>
+    </div>}
+    {error && <p className="error" role="alert">{error}</p>}
+  </>
 }

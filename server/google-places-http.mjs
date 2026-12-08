@@ -13,6 +13,8 @@ export async function readCommand(request){
  if(!value||typeof value!=='object'||Array.isArray(value))throw new Error('Invalid command')
  const keys=Object.keys(value).sort().join(',')
  if(value.action==='usage'&&keys==='action')return value
+ if(value.action==='research'&&keys==='action,placeId'&&typeof value.placeId==='string')return value
+ if(value.action==='verify'&&keys==='action,email'&&typeof value.email==='string')return value
  if(value.action==='territory'&&['action,latitude,longitude,radiusMiles','action,buyerTypes,latitude,longitude,radiusMiles'].includes(keys)
   &&[value.latitude,value.longitude,value.radiusMiles].every(Number.isFinite)&&(value.buyerTypes===undefined||Array.isArray(value.buyerTypes)&&value.buyerTypes.length<=BUYER_KEYS.length))return value
  if(value.action==='restaurant'&&keys==='action,placeId'&&typeof value.placeId==='string')return value
