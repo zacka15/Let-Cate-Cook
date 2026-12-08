@@ -92,26 +92,26 @@ const TIER_LABEL: Record<string, string> = { under_20: 'under $20', '20_to_45': 
 
 export type Fit = { score: number; reasons: string[] }
 
-// Fit score 0-100 with plain-language reasons. A first pass; tune with real results.
+// Fit score 0-100 with plain-language reasons (top score is about 82). A first pass; tune with real results.
 export function fitScore(r: Restaurant, p: Prospect): Fit {
   const b = BUYERS[p.buyer_type || '']
   if (!b) return { score: 30, reasons: ['Found by a general search; buyer type unknown.'] }
   const reasons: string[] = [b.why]
   let score = b.cateringScore
-  const sizePts = { small: 5, medium: 12, large: 20 }[b.size]; score += sizePts
+  const sizePts = { small: 4, medium: 8, large: 12 }[b.size]; score += sizePts
   if (b.size === 'large') reasons.push('Large organization: bigger orders and several people who can book.')
   // Distance matters more for drop-off and boxed meals than for full-service events.
   const longHaul = r.service_types.includes('full_service') || r.service_types.includes('buffet')
   const d = p.distance_miles
-  const distPts = d <= 3 ? 25 : d <= 10 ? 18 : d <= 20 ? (longHaul ? 12 : 6) : (longHaul ? 8 : 2)
+  const distPts = d <= 3 ? 20 : d <= 10 ? 15 : d <= 20 ? (longHaul ? 9 : 5) : (longHaul ? 5 : 1)
   score += distPts
   reasons.push(d <= 3 ? `${d} mi away: easy delivery and good for sample drops.` : d <= 10 ? `${d} mi away: within normal delivery range.` : longHaul ? `${d} mi away: far, but worth it for larger events.` : `${d} mi away: far for drop-off; best for big orders only.`)
   if (r.price_tier) {
-    if (b.tierFit.includes(r.price_tier as 'under_20')) { score += 10; reasons.push(`Usually buys at the restaurant’s price point (${TIER_LABEL[r.price_tier]} per person).`) }
+    if (b.tierFit.includes(r.price_tier as 'under_20')) { score += 8; reasons.push(`Usually buys at the restaurant’s price point (${TIER_LABEL[r.price_tier]} per person).`) }
     else { score -= 5; reasons.push(`Usually spends at a different price point than ${TIER_LABEL[r.price_tier]} per person.`) }
   }
   if (r.service_types.length) {
-    if (r.service_types.some(s => b.serviceFit.includes(s))) { score += 5 } else { score -= 5; reasons.push('Usually orders a style of service this restaurant doesn’t offer.') }
+    if (r.service_types.some(s => b.serviceFit.includes(s))) { score += 4 } else { score -= 6; reasons.push('Usually orders a style of service this restaurant doesn’t offer.') }
   }
   return { score: Math.max(0, Math.min(100, Math.round(score))), reasons }
 }
