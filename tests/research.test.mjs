@@ -56,3 +56,8 @@ test('verify: Reoon power mode, capped, key never optional',async()=>{
  await assert.rejects(verifyEmail('jane@doelaw.example',{reoonKey:'rk',fetch,reserve:async()=>false}),/limit/)
  await assert.rejects(verifyEmail('not an email',{reoonKey:'rk',fetch,reserve:async()=>true}),/Not an email/)
 })
+
+test('organization names are not mistaken for people',()=>{
+ const html='<p>Herzberg Law Firm, Owner</p><p>Maria Lopez</p><p>Office Administrator</p>'
+ assert.deepEqual(extractContacts([{url:'https://x.example/',html}],'x.example').people.map(p=>p.name),['Maria Lopez'])
+})

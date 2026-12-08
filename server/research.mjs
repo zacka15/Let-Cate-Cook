@@ -61,6 +61,7 @@ export function pageText(html){
 }
 
 const NAME=/\b([A-Z][a-z’'-]+(?: [A-Z]\.)?(?: [A-Z][a-z’'-]+){1,2})\b/
+const ORG_WORDS=/\b(Law|Firm|LLC|LLP|PLLC|Inc|Group|Company|Co|Center|Centre|Clinic|Office|Offices|Associates|Partners|Hotel|Church|School|University|Hospital|Medical|Dental|Health|Bank|Insurance|Realty|Venue|Studio|Services|Solutions|Chicago|Nashville|Street|Suite|Floor)\b/
 const NOT_NAMES=/^(Office|Practice|Executive|Events?|Director|Manager|Sales|General|Managing|Human|Contact|About|Our|The|Meet|Read|Learn|Main|Front|Group|Private|Client|Patient|New|Get|View|Click|Call|Email|Phone|Fax|Suite|Street|Avenue|Chicago|Nashville)\b/
 
 export function extractContacts(pages,domain){
@@ -79,7 +80,7 @@ export function extractContacts(pages,domain){
    // Name on the same line ("Jane Doe, Office Manager") or the line just above or below.
    for(const candidate of [line,lines[i-1]||'',lines[i+1]||'']){
     const m=candidate.match(NAME)
-    if(m&&!NOT_NAMES.test(m[1])&&!BOOKER_TITLES.some(t=>m[1].toLowerCase().includes(t))&&m[1].split(' ').length<=3){
+    if(m&&!NOT_NAMES.test(m[1])&&!ORG_WORDS.test(m[1])&&!BOOKER_TITLES.some(t=>m[1].toLowerCase().includes(t))&&m[1].split(' ').length<=3){
      if(!people.some(p=>p.name===m[1]))people.push({name:m[1],title:title.replace(/\b\w/g,c=>c.toUpperCase()),source:url,line:line.slice(0,140)})
      break
     }
