@@ -1,4 +1,4 @@
-import { supabase } from './supabase'
+import { supabase, configured } from './supabase'
 
 export type Segment = 'office' | 'medical' | 'school' | 'partner'
 type Point = { latitude: number; longitude: number }
@@ -12,13 +12,29 @@ export type NearbyOrganization = {
   primaryType: string; types: string[]; mapsUrl: string; distanceMiles: number
 }
 export type NearbyResult = { radiusMiles: number; segments: Segment[]; organizations: NearbyOrganization[]; requests: number; warnings: string[] }
+export type Usage = { usage: Record<'nearby_pro' | 'details_enterprise', number>; caps: Record<'nearby_pro' | 'details_enterprise', number> }
+
+const CODE_KEY = 'let-cate-cook-beta-code'
+export const betaCode = {
+  get: () => sessionStorage.getItem(CODE_KEY) || '',
+  set: (code: string) => sessionStorage.setItem(CODE_KEY, code),
+  clear: () => sessionStorage.removeItem(CODE_KEY),
+}
 
 async function call<T>(body: unknown): Promise<T> {
-  const { data } = await supabase.auth.getSession()
-  const token = data.session?.access_token
-  if (!token) throw new Error('Sign in first.')
-  const response = await fetch('/api/places', { method: 'POST', headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
+  const headers: Record<string, string> = { 'Content-Type': 'application/json' }
+  if (configured) {
+    const { data } = await supabase.auth.getSession()
+    const token = data.session?.access_token
+    if (!token) throw new Error('Sign in first.')
+    headers.Authorization = `Bearer ${token}`
+  } else {
+    if (!betaCode.get()) throw new Error('Enter the beta access code to use Google Places.')
+    headers['X-Beta-Code'] = betaCode.get()
+  }
+  const response = await fetch('/api/places', { method: 'POST', headers, body: JSON.stringify(body) })
   const result = await response.json().catch(() => ({}))
+  if (response.status === 401 && !configured) betaCode.clear()
   if (!response.ok) throw new Error(result.error || 'Google Places search failed')
   return result as T
 }
@@ -26,3 +42,4 @@ async function call<T>(body: unknown): Promise<T> {
 export const lookupRestaurant = (placeId: string) => call<{ restaurant: PlaceRestaurant }>({ action: 'restaurant', placeId })
 export const searchNearby = (center: Point, radiusMiles: number) =>
   call<NearbyResult>({ action: 'nearby', latitude: center.latitude, longitude: center.longitude, radiusMiles })
+export const placesUsage = () => call<Usage>({ action: 'usage' })

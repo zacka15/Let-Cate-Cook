@@ -4,12 +4,19 @@ Sales automation beta for Cate: one city manager running catering sales for 20+ 
 
 **This is separate from the live Cate app.** It has its own repo and Netlify site, and no code in `bengraves8/cate`. Its data lives in Cate's Supabase project, but only in two schemas of its own, `lcc` and `lcc_private`. The migration creates nothing outside them and changes nothing that already exists (a test proves this against a Cate-like database). Logins are shared with Cate: sign in with an existing Cate login, and don't create new users for the beta, because Cate's sign-up triggers would run. Tables copy Cate's shapes (`orgs`, `profiles`, `accounts`, `locations`, `contacts`) so the work can be merged into Cate later.
 
+## Two modes
+
+- **Preview (now):** no database. Restaurants and prospects are saved in the tester's browser. Google Places works for anyone with the beta access code, and a counter in Netlify Blobs keeps usage under the free tier. Netlify variables: `GOOGLE_PLACES_API_KEY` and `BETA_ACCESS_CODE`, both **Functions scope only**.
+- **Team (later):** set the Supabase variables below and the app switches to sign-in with Cate logins and the shared `lcc` schema.
+
 ## What works today
 
 - Sign in (Supabase email and password).
 - Add a restaurant by Google Place ID. Name, address, phone, website and Google's price level fill in.
 - Set Cate's classification: price tier (under $20, $20–45, over $45), Cate offer (Catering partnership $995/mo, Group Dining $199/mo) and who sends (Cate portfolio manager, the restaurant's inbox, or both).
 - Find organizations within 10, 20 or 30 miles: offices, medical, schools and community, venues and partners. Results are saved as prospects with distance and segment.
+- A first strategy per restaurant: sample drops (up to 4 a month), repeat buyers to work, and big relationships.
+- Prospect status from New to Won or Not a fit.
 - A hard monthly cap keeps Google Places inside the free tier (see `docs/google-places-setup.md`).
 
 Nothing in this beta sends email or texts. Real outreach needs Zack's and Ben's approval first.

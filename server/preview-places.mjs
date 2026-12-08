@@ -1,0 +1,55 @@
+import {timingSafeEqual,createHash} from 'node:crypto'
+import {lookupRestaurant,searchNearbyOrganizations,monthlyCaps,PlacesError} from './google-places.mjs'
+import {readCommand,json,STATUS} from './google-places-http.mjs'
+
+// Preview mode: no database. Access is a shared beta code; the monthly cap is a
+// counter in Netlify Blobs, updated with compare-and-swap so two calls can't both
+// take the last unit. Same free-tier caps as the database version.
+const billingMonth=(now=new Date())=>new Intl.DateTimeFormat('en-CA',{timeZone:'America/Los_Angeles',year:'numeric',month:'2-digit'}).format(now)
+
+export function blobReserve(store,caps,{now=()=>new Date(),attempts=8}={}){
+ return async sku=>{
+  const key=`${billingMonth(now())}/${sku}`
+  for(let i=0;i<attempts;i++){
+   const current=await store.getWithMetadata(key,{type:'json',consistency:'strong'})
+   const used=Number.isInteger(current?.data?.used)?current.data.used:0
+   if(used>=caps[sku])return false
+   const write=current
+    ?await store.setJSON(key,{used:used+1},{onlyIfMatch:current.etag})
+    :await store.setJSON(key,{used:1},{onlyIfNew:true})
+   if(write.modified)return true
+  }
+  throw new PlacesError('unavailable','Usage limit could not be checked, so Google was not called.')
+ }
+}
+
+export async function usageThisMonth(store,now=new Date()){
+ const month=billingMonth(now),out={}
+ for(const sku of ['nearby_pro','details_enterprise']){const v=await store.get(`${month}/${sku}`,{type:'json',consistency:'strong'});out[sku]=Number.isInteger(v?.used)?v.used:0}
+ return out
+}
+
+const digest=value=>createHash('sha256').update(String(value)).digest()
+const codeMatches=(given,expected)=>timingSafeEqual(digest(given),digest(expected))
+
+// POST /api/places in preview mode. Header X-Beta-Code must match BETA_ACCESS_CODE.
+export async function handlePreviewPlaces(request,config,{store,fetch=globalThis.fetch,lookup=lookupRestaurant,search=searchNearbyOrganizations}={}){
+ if(request.method!=='POST')return json({error:'POST required'},405)
+ if(!config.accessCode||config.accessCode.length<12||!config.apiKey||!store)return json({error:'Google Places preview is not configured'},503)
+ const code=request.headers.get('x-beta-code')||''
+ if(!code||code.length>200||!codeMatches(code,config.accessCode))return json({error:'Enter the beta access code'},401)
+ if(request.headers.get('content-type')?.split(';')[0].trim().toLowerCase()!=='application/json')return json({error:'JSON required'},415)
+ let command
+ try{command=await readCommand(request)}catch(error){return json({error:error instanceof RangeError?'Request too large':'Invalid Google Places request'},error instanceof RangeError?413:400)}
+ const caps=monthlyCaps(config.env||{})
+ try{
+  if(command.action==='usage')return json({usage:await usageThisMonth(store),caps})
+  const options={apiKey:config.apiKey,fetch,reserve:blobReserve(store,caps)}
+  const result=command.action==='restaurant'?{restaurant:await lookup(command.placeId,options)}
+   :await search({center:{latitude:command.latitude,longitude:command.longitude},radiusMiles:command.radiusMiles,segments:command.segments},options)
+  return json(result)
+ }catch(error){
+  if(error instanceof PlacesError)return json({error:error.message,code:error.code},STATUS[error.code]||503)
+  return json({error:'Google Places search failed'},503)
+ }
+}

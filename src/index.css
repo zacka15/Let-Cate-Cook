@@ -26,3 +26,11 @@ table { width: 100%; border-collapse: collapse; margin-top: 12px; font-size: 14p
 th, td { text-align: left; padding: 8px 6px; border-bottom: 1px solid #eee8de; vertical-align: top; }
 .muted { color: #6e675c; } .small { font-size: 12px; } .hint { font-size: 12px; color: #6e675c; }
 .error { color: #a1261b; } .notice { background: #fff; border: 1px solid #e6e1d8; padding: 16px; border-radius: 12px; }
+.preview { background: #fff8ea; border-color: #f0d9a8; display: grid; gap: 10px; }
+.preview input { min-width: 200px; }
+.ok { color: #2f6b2f; font-weight: 600; align-self: center; }
+.plays { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 16px; }
+.play ul { margin: 0; padding-left: 18px; font-size: 14px; } .play li { margin: 4px 0; }
+.card .row-inline { margin-bottom: 10px; }
+td select { padding: 4px 6px; font-size: 13px; }
+.card.small p { margin: 4px 0; font-size: 14px; }

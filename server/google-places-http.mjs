@@ -1,17 +1,18 @@
 import {createClient} from '@supabase/supabase-js'
 import {lookupRestaurant,searchNearbyOrganizations,monthlyCaps,PlacesError,SEGMENTS} from './google-places.mjs'
 
-const json=(body,status=200)=>new Response(JSON.stringify(body),{status,headers:{'Content-Type':'application/json','Cache-Control':'no-store'}})
-const STATUS={invalid:400,not_found:404,cap_reached:429,google_quota:503,rejected:502,unavailable:503}
+export const json=(body,status=200)=>new Response(JSON.stringify(body),{status,headers:{'Content-Type':'application/json','Cache-Control':'no-store'}})
+export const STATUS={invalid:400,not_found:404,cap_reached:429,google_quota:503,rejected:502,unavailable:503}
 const INTERNAL_ROLES=['owner','admin','member']
 
-async function readCommand(request){
+export async function readCommand(request){
  const reader=request.body?.getReader();if(!reader)throw new Error('Missing body')
  let size=0;const chunks=[]
  try{for(;;){const {done,value}=await reader.read();if(done)break;size+=value.byteLength;if(size>2048)throw new RangeError('Body too large');chunks.push(value)}}catch(error){await reader.cancel().catch(()=>{});throw error}finally{reader.releaseLock()}
  const value=JSON.parse(Buffer.concat(chunks).toString('utf8'))
  if(!value||typeof value!=='object'||Array.isArray(value))throw new Error('Invalid command')
  const keys=Object.keys(value).sort().join(',')
+ if(value.action==='usage'&&keys==='action')return value
  if(value.action==='restaurant'&&keys==='action,placeId'&&typeof value.placeId==='string')return value
  if(value.action==='nearby'&&['action,latitude,longitude,radiusMiles','action,latitude,longitude,radiusMiles,segments'].includes(keys)
   &&[value.latitude,value.longitude,value.radiusMiles].every(Number.isFinite)&&(value.segments===undefined||Array.isArray(value.segments)&&value.segments.length<=SEGMENTS.length))return value
@@ -45,6 +46,11 @@ export async function handleGooglePlaces(request,config,{makeClient=createClient
   return result.data===true
  }
  try{
+  if(command.action==='usage'){
+   const usage=await service.rpc('google_places_usage_this_month')
+   if(usage.error)throw new PlacesError('unavailable','Usage could not be loaded.')
+   return json({usage:Object.fromEntries((usage.data||[]).map(r=>[r.sku,r.used])),caps})
+  }
   const options={apiKey:config.apiKey,fetch,reserve}
   const result=command.action==='restaurant'?{restaurant:await lookup(command.placeId,options)}
    :await search({center:{latitude:command.latitude,longitude:command.longitude},radiusMiles:command.radiusMiles,segments:command.segments},options)
