@@ -22,7 +22,7 @@ export default function App() {
     const { data } = supabase.auth.onAuthStateChange((_event, next) => setSession(next))
     return () => data.subscription.unsubscribe()
   }, [])
-  if (!configured) return <Shell><p className="notice">Add <code>VITE_SUPABASE_URL</code> and <code>VITE_SUPABASE_ANON_KEY</code> for the beta's own Supabase project. See the README.</p></Shell>
+  if (!configured) return <Shell><p className="notice">Add <code>VITE_SUPABASE_URL</code> and <code>VITE_SUPABASE_ANON_KEY</code> (Cate's Supabase project; the beta uses its own lcc schema). See the README.</p></Shell>
   if (!ready) return <Shell><p role="status">Loading…</p></Shell>
   return <Shell signedIn={Boolean(session)}>{session ? <Console /> : <SignIn />}</Shell>
 }
@@ -70,7 +70,7 @@ function Console() {
   }, [])
   useEffect(() => { void load() }, [load])
   if (error) return <p className="error" role="alert">{error}</p>
-  if (!orgId) return <p className="notice">Your login isn't on the beta team yet. Ask an owner to add you to <code>profiles</code> (see the README).</p>
+  if (!orgId) return <p className="notice">Your login isn't on the beta team yet. Ask an owner to add your Cate login to <code>lcc.profiles</code> (see the README).</p>
   const current = restaurants.find(r => r.id === selected)
   return <div className="grid">
     <section>

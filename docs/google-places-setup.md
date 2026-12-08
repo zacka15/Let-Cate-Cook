@@ -40,7 +40,7 @@ Never put the key in a `VITE_` variable, the repository, or chat. Locally, put i
 
 ## Before first use
 
-Apply the migration `supabase/migrations/20261208170100_google_places_usage_cap.sql`. Without it, the usage check fails and the endpoint refuses to call Google.
+Apply `supabase/migrations/20261208180000_lcc_beta_schema.sql` (see the README). Without it, the usage check fails and the endpoint refuses to call Google.
 
 ## Calling it
 

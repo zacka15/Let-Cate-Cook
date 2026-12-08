@@ -33,7 +33,7 @@ export async function handleGooglePlaces(request,config,{makeClient=createClient
   const auth=await caller.auth.getUser(authorization.slice(7))
   const userId=auth.data?.user?.id
   if(auth.error||!userId)return json({error:'Sign in to use Google Places search'},401)
-  service=makeClient(config.url,config.serviceKey,{auth:{persistSession:false,autoRefreshToken:false}})
+  service=makeClient(config.url,config.serviceKey,{db:{schema:'lcc'},auth:{persistSession:false,autoRefreshToken:false}})
   const member=await service.from('profiles').select('id').eq('auth_user_id',userId).in('role',INTERNAL_ROLES).limit(1)
   if(member.error)return json({error:'Unable to verify team access'},503)
   if(!member.data?.length)return json({error:'Google Places search is for the Cate team'},403)

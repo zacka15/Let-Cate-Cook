@@ -83,9 +83,9 @@ test('configured caps can lower the default but never exceed the free tier',()=>
 
 test('the usage cap migration is service-only and bounded by the free tier',()=>{
  const dir=new URL('../supabase/migrations/',import.meta.url)
- const sql=readFileSync(new URL(readdirSync(dir).find(n=>n.endsWith('_google_places_usage_cap.sql')),dir),'utf8')
- assert.match(sql,/grant execute on function public\.reserve_google_places_call\(text, integer\) to service_role;/)
- assert.match(sql,/revoke all on function public\.reserve_google_places_call\(text, integer\) from public, anon, authenticated;/)
+ const sql=readFileSync(new URL(readdirSync(dir).find(n=>n.endsWith('_lcc_beta_schema.sql')),dir),'utf8')
+ assert.match(sql,/grant execute on function lcc\.reserve_google_places_call\(text, integer\) to service_role;/)
+ assert.match(sql,/revoke all on function lcc\.reserve_google_places_call\(text, integer\) from public, anon, authenticated;/)
  assert.match(sql,/when 'nearby_pro' then 5000 else 1000/)
  assert.match(sql,/used < monthly_cap/)
 })

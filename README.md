@@ -2,7 +2,7 @@
 
 Sales automation beta for Cate: one city manager running catering sales for 20+ restaurants.
 
-**This is separate from the live Cate app.** It has its own Supabase project, its own Netlify site and no connection to `bengraves8/cate` or its data. Tables copy Cate's shapes (`orgs`, `profiles`, `accounts`, `locations`, `contacts`) so the work can be merged into Cate later.
+**This is separate from the live Cate app.** It has its own repo and Netlify site, and no code in `bengraves8/cate`. Its data lives in Cate's Supabase project, but only in two schemas of its own, `lcc` and `lcc_private`. The migration creates nothing outside them and changes nothing that already exists (a test proves this against a Cate-like database). Logins are shared with Cate: sign in with an existing Cate login, and don't create new users for the beta, because Cate's sign-up triggers would run. Tables copy Cate's shapes (`orgs`, `profiles`, `accounts`, `locations`, `contacts`) so the work can be merged into Cate later.
 
 ## What works today
 
@@ -20,18 +20,19 @@ Contact finding and Reoon verification, per-restaurant strategy (repeat buyers, 
 
 ## Setup
 
-1. **Supabase:** create a new project for the beta (not Cate's). Apply the migrations in `supabase/migrations/` in order (`supabase db push`, or paste them into the SQL editor).
-2. **First user:** in Supabase Auth, add a user with a password. Then in the SQL editor:
+1. **Database:** run `supabase/migrations/20261208180000_lcc_beta_schema.sql` once in Cate's Supabase SQL editor. Do not run `supabase db push` from this repo against Cate's project: it would add to Cate's migration history.
+2. **Expose the schema:** Supabase dashboard → Project Settings → Data API → Exposed schemas → add `lcc` (keep everything already listed). Don't add `lcc_private`.
+3. **Team access:** add existing Cate logins to the beta (nothing in `public` or `auth` changes):
    ```sql
-   insert into public.orgs (name) values ('Cate') returning id;
-   insert into public.profiles (org_id, auth_user_id, role, email)
-   values ('<org id from above>', '<auth user id>', 'owner', '<their email>');
+   insert into lcc.orgs (name) values ('Cate') returning id;
+   insert into lcc.profiles (org_id, auth_user_id, role, email)
+   select '<org id from above>', id, 'owner', email from auth.users where lower(email) = lower('<their Cate login email>');
    ```
-3. **Netlify:** create a site from this repo. Environment variables:
-   - `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY`: from the beta's Supabase project (all scopes).
+4. **Netlify:** create a site from this repo. Environment variables:
+   - `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY`: Cate project's URL and publishable key (all scopes).
    - `SUPABASE_SERVICE_ROLE_KEY`, `GOOGLE_PLACES_API_KEY`: **Functions scope only**. Never prefix these with `VITE_`.
-4. **Google Places key:** follow `docs/google-places-setup.md`.
-5. **Daily cleanup (optional):** Google allows coordinates to be kept for 30 days. Schedule `select private.forget_stale_google_locations();` daily with pg_cron. A restaurant whose location was cleared asks to be re-added before a new territory search.
+5. **Google Places key:** follow `docs/google-places-setup.md`.
+6. **Daily cleanup (optional):** Google allows coordinates to be kept for 30 days. Run `select lcc_private.forget_stale_google_locations();` daily. A restaurant whose location was cleared asks to be re-added before a new territory search.
 
 ## Develop
 
@@ -39,7 +40,7 @@ Contact finding and Reoon verification, per-restaurant strategy (repeat buyers, 
 npm install
 cp .env.example .env   # fill in the beta project's values
 npm run dev            # /api/places runs locally through Vite
-npm test               # handler tests plus migrations in an in-memory Postgres
+npm test               # handler tests, RLS, and a check that the migration touches nothing outside lcc
 npm run build && npm run lint
 ```
 
