@@ -1,0 +1,28 @@
+:root { font-family: system-ui, -apple-system, "Segoe UI", sans-serif; color: #1d1b18; background: #f7f5f1; }
+* { box-sizing: border-box; }
+body { margin: 0; }
+header { display: flex; align-items: center; gap: 12px; padding: 12px 24px; background: #fff; border-bottom: 1px solid #e6e1d8; }
+.spacer { flex: 1; }
+.beta { font-size: 12px; padding: 2px 8px; border-radius: 99px; background: #fbe7c6; color: #7a4a00; }
+main { padding: 24px; max-width: 1200px; margin: 0 auto; }
+.grid { display: grid; grid-template-columns: minmax(280px, 360px) 1fr; gap: 20px; align-items: start; }
+@media (max-width: 800px) { .grid { grid-template-columns: 1fr; } }
+.card { background: #fff; border: 1px solid #e6e1d8; border-radius: 12px; padding: 18px; margin-bottom: 20px; }
+.narrow { max-width: 380px; margin: 40px auto; }
+h1, h2, h3 { margin: 0 0 12px; } h2 { font-size: 18px; } h3 { font-size: 15px; margin-top: 20px; }
+label { display: grid; gap: 4px; font-size: 13px; font-weight: 600; margin-bottom: 12px; }
+input, select { font: inherit; font-weight: 400; padding: 8px 10px; border: 1px solid #cfc8bb; border-radius: 8px; background: #fff; }
+button { font: inherit; padding: 8px 14px; border-radius: 8px; border: 1px solid #1d1b18; background: #1d1b18; color: #fff; cursor: pointer; }
+button:disabled { opacity: .6; cursor: default; }
+button.link { background: none; border: 0; color: inherit; text-decoration: underline; padding: 0; }
+.chip { background: #fff; color: #1d1b18; border-color: #cfc8bb; }
+.chip.active { background: #1d1b18; color: #fff; }
+.row-inline { display: flex; gap: 8px; flex-wrap: wrap; }
+.fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px; }
+.list { list-style: none; margin: 0; padding: 0; }
+.row { width: 100%; display: flex; justify-content: space-between; gap: 8px; background: none; color: inherit; border: 0; border-radius: 8px; padding: 10px; text-align: left; }
+.row:hover, .row.active { background: #f2eee6; }
+table { width: 100%; border-collapse: collapse; margin-top: 12px; font-size: 14px; }
+th, td { text-align: left; padding: 8px 6px; border-bottom: 1px solid #eee8de; vertical-align: top; }
+.muted { color: #6e675c; } .small { font-size: 12px; } .hint { font-size: 12px; color: #6e675c; }
+.error { color: #a1261b; } .notice { background: #fff; border: 1px solid #e6e1d8; padding: 16px; border-radius: 12px; }

@@ -1,0 +1,56 @@
+import {createClient} from '@supabase/supabase-js'
+import {lookupRestaurant,searchNearbyOrganizations,monthlyCaps,PlacesError,SEGMENTS} from './google-places.mjs'
+
+const json=(body,status=200)=>new Response(JSON.stringify(body),{status,headers:{'Content-Type':'application/json','Cache-Control':'no-store'}})
+const STATUS={invalid:400,not_found:404,cap_reached:429,google_quota:503,rejected:502,unavailable:503}
+const INTERNAL_ROLES=['owner','admin','member']
+
+async function readCommand(request){
+ const reader=request.body?.getReader();if(!reader)throw new Error('Missing body')
+ let size=0;const chunks=[]
+ try{for(;;){const {done,value}=await reader.read();if(done)break;size+=value.byteLength;if(size>2048)throw new RangeError('Body too large');chunks.push(value)}}catch(error){await reader.cancel().catch(()=>{});throw error}finally{reader.releaseLock()}
+ const value=JSON.parse(Buffer.concat(chunks).toString('utf8'))
+ if(!value||typeof value!=='object'||Array.isArray(value))throw new Error('Invalid command')
+ const keys=Object.keys(value).sort().join(',')
+ if(value.action==='restaurant'&&keys==='action,placeId'&&typeof value.placeId==='string')return value
+ if(value.action==='nearby'&&['action,latitude,longitude,radiusMiles','action,latitude,longitude,radiusMiles,segments'].includes(keys)
+  &&[value.latitude,value.longitude,value.radiusMiles].every(Number.isFinite)&&(value.segments===undefined||Array.isArray(value.segments)&&value.segments.length<=SEGMENTS.length))return value
+ throw new Error('Invalid command')
+}
+
+// POST /api/places — internal Cate team only. The API key and usage caps stay server-side.
+export async function handleGooglePlaces(request,config,{makeClient=createClient,fetch=globalThis.fetch,lookup=lookupRestaurant,search=searchNearbyOrganizations}={}){
+ if(request.method!=='POST')return json({error:'POST required'},405)
+ const authorization=request.headers.get('authorization')||''
+ if(!/^Bearer [^\s]+$/i.test(authorization)||authorization.length>10000)return json({error:'Sign in to use Google Places search'},401)
+ if(request.headers.get('content-type')?.split(';')[0].trim().toLowerCase()!=='application/json')return json({error:'JSON required'},415)
+ let command
+ try{command=await readCommand(request)}catch(error){return json({error:error instanceof RangeError?'Request too large':'Invalid Google Places request'},error instanceof RangeError?413:400)}
+ if(!config.url||!config.anonKey||!config.serviceKey||!config.apiKey)return json({error:'Google Places is not configured'},503)
+ let service
+ try{
+  const caller=makeClient(config.url,config.anonKey,{auth:{persistSession:false,autoRefreshToken:false},global:{headers:{Authorization:authorization}}})
+  const auth=await caller.auth.getUser(authorization.slice(7))
+  const userId=auth.data?.user?.id
+  if(auth.error||!userId)return json({error:'Sign in to use Google Places search'},401)
+  service=makeClient(config.url,config.serviceKey,{auth:{persistSession:false,autoRefreshToken:false}})
+  const member=await service.from('profiles').select('id').eq('auth_user_id',userId).in('role',INTERNAL_ROLES).limit(1)
+  if(member.error)return json({error:'Unable to verify team access'},503)
+  if(!member.data?.length)return json({error:'Google Places search is for the Cate team'},403)
+ }catch{return json({error:'Unable to verify team access'},503)}
+ const caps=monthlyCaps(config.env||{})
+ const reserve=async sku=>{
+  const result=await service.rpc('reserve_google_places_call',{target_sku:sku,monthly_cap:caps[sku]})
+  if(result.error)throw new PlacesError('unavailable','Usage limit could not be checked, so Google was not called.')
+  return result.data===true
+ }
+ try{
+  const options={apiKey:config.apiKey,fetch,reserve}
+  const result=command.action==='restaurant'?{restaurant:await lookup(command.placeId,options)}
+   :await search({center:{latitude:command.latitude,longitude:command.longitude},radiusMiles:command.radiusMiles,segments:command.segments},options)
+  return json(result)
+ }catch(error){
+  if(error instanceof PlacesError)return json({error:error.message,code:error.code},STATUS[error.code]||503)
+  return json({error:'Google Places search failed'},503)
+ }
+}
