@@ -1,14 +1,14 @@
 // Google Places API (New) for restaurant lookup and nearby prospect search.
 // Field masks are fixed here so every call stays in a known billing SKU:
-// - Nearby Search uses only Pro fields (5,000 free calls a month).
+// - Nearby Search and Text Search use only Pro fields (5,000 free calls a month each).
 // - Restaurant lookup uses Place Details Enterprise fields (1,000 free calls a month)
 //   because phone, website, hours and price range are Enterprise fields.
 // Every call reserves one unit of a monthly cap before the network request.
 
 export const PLACES_ORIGIN='https://places.googleapis.com'
-export const FREE_MONTHLY={nearby_pro:5000,details_enterprise:1000}
+export const FREE_MONTHLY={nearby_pro:5000,details_enterprise:1000,text_pro:5000}
 // Leave headroom under the free tier for retries and manual console tests.
-export const DEFAULT_CAPS={nearby_pro:4500,details_enterprise:900}
+export const DEFAULT_CAPS={nearby_pro:4500,details_enterprise:900,text_pro:4500}
 export const NEARBY_FIELDS=['places.id','places.displayName','places.formattedAddress','places.location','places.types','places.primaryType','places.businessStatus','places.googleMapsUri'].join(',')
 export const RESTAURANT_FIELDS=['id','displayName','formattedAddress','location','types','primaryType','businessStatus','googleMapsUri','nationalPhoneNumber','websiteUri','regularOpeningHours','priceLevel','priceRange'].join(',')
 
@@ -20,6 +20,28 @@ export const SEGMENT_TYPES={
  partner:['event_venue','wedding_venue','banquet_hall','convention_center','hotel','extended_stay_hotel','resort_hotel'],
 }
 export const SEGMENTS=Object.keys(SEGMENT_TYPES)
+
+// Buyer types that order catering, searched one by one across the whole territory.
+// Each is one Text Search Pro request (20 most relevant places in the area).
+export const BUYER_TYPES=[
+ {key:'corporate_office',query:'corporate office',type:'corporate_office',segment:'office'},
+ {key:'law_firm',query:'law firm',type:'lawyer',segment:'office'},
+ {key:'accounting_firm',query:'accounting firm',type:'accounting',segment:'office'},
+ {key:'insurance_agency',query:'insurance agency',type:'insurance_agency',segment:'office'},
+ {key:'real_estate_office',query:'real estate brokerage',type:'real_estate_agency',segment:'office'},
+ {key:'bank',query:'bank branch',type:'bank',segment:'office'},
+ {key:'car_dealer',query:'car dealership',type:'car_dealer',segment:'office'},
+ {key:'medical_practice',query:'medical practice',type:'doctor',segment:'medical'},
+ {key:'dental_office',query:'dental office',type:'dentist',segment:'medical'},
+ {key:'hospital',query:'hospital',type:'hospital',segment:'medical'},
+ {key:'physical_therapy',query:'physical therapy clinic',type:'physiotherapist',segment:'medical'},
+ {key:'school',query:'school',type:'school',segment:'school'},
+ {key:'university',query:'university',type:'university',segment:'school'},
+ {key:'church',query:'church',type:'church',segment:'school'},
+ {key:'hotel',query:'hotel with meeting space',type:'hotel',segment:'partner'},
+ {key:'event_venue',query:'event venue',type:'event_venue',segment:'partner'},
+]
+export const BUYER_KEYS=BUYER_TYPES.map(b=>b.key)
 const METERS_PER_MILE=1609.344
 const placeIdPattern=/^[A-Za-z0-9_-]{10,300}$/
 
@@ -30,7 +52,7 @@ export class PlacesError extends Error{
 export function monthlyCaps(env={}){
  // A configured cap may lower the default but never exceed the free tier.
  const cap=(name,sku)=>{const value=Number(env[name]);return Number.isInteger(value)&&value>=0?Math.min(value,FREE_MONTHLY[sku]):DEFAULT_CAPS[sku]}
- return {nearby_pro:cap('CATE_PLACES_NEARBY_MONTHLY_CAP','nearby_pro'),details_enterprise:cap('CATE_PLACES_DETAILS_MONTHLY_CAP','details_enterprise')}
+ return {nearby_pro:cap('CATE_PLACES_NEARBY_MONTHLY_CAP','nearby_pro'),details_enterprise:cap('CATE_PLACES_DETAILS_MONTHLY_CAP','details_enterprise'),text_pro:cap('CATE_PLACES_TEXT_MONTHLY_CAP','text_pro')}
 }
 
 export function milesBetween(a,b){
@@ -101,4 +123,39 @@ export async function searchNearbyOrganizations({center,radiusMiles,segments=SEG
  }
  const organizations=[...found.values()].sort((a,b)=>a.distanceMiles-b.distanceMiles)
  return {radiusMiles,segments,organizations,requests:segments.length,warnings}
+}
+
+// Territory search: one Text Search per buyer type, restricted to the box around the
+// radius and ranked by relevance, so results spread across the area instead of
+// bunching next to the restaurant. Places outside the circle are dropped.
+export async function searchTerritory({center,radiusMiles,buyerTypes=BUYER_KEYS},{apiKey,fetch=globalThis.fetch,reserve}){
+ const origin=point(center)
+ if(!origin)throw new PlacesError('invalid','A valid restaurant location is required.')
+ if(!Number.isFinite(radiusMiles)||radiusMiles<=0||radiusMiles>30)throw new PlacesError('invalid','Radius must be more than 0 and at most 30 miles.')
+ if(!Array.isArray(buyerTypes)||!buyerTypes.length||buyerTypes.some(k=>!BUYER_KEYS.includes(k))||new Set(buyerTypes).size!==buyerTypes.length)throw new PlacesError('invalid','Unknown buyer type.')
+ const dLat=radiusMiles/69.0,dLng=radiusMiles/(69.0*Math.max(0.2,Math.cos(origin.latitude*Math.PI/180)))
+ const rectangle={low:{latitude:origin.latitude-dLat,longitude:origin.longitude-dLng},high:{latitude:origin.latitude+dLat,longitude:origin.longitude+dLng}}
+ const found=new Map(),warnings=[]
+ for(const buyer of BUYER_TYPES.filter(b=>buyerTypes.includes(b.key))){
+  let body
+  try{
+   body=await call(`${PLACES_ORIGIN}/v1/places:searchText`,{method:'POST',headers:{'Content-Type':'application/json','X-Goog-Api-Key':apiKey,'X-Goog-FieldMask':NEARBY_FIELDS},
+    body:JSON.stringify({textQuery:buyer.query,includedType:buyer.type,strictTypeFiltering:true,pageSize:20,locationRestriction:{rectangle}})},{fetch,reserve,sku:'text_pro'})
+  }catch(error){
+   if(error instanceof PlacesError&&error.code!=='unavailable'&&!found.size)throw error
+   warnings.push(`${buyer.query}: ${error instanceof PlacesError?error.message:'search failed'}`);continue
+  }
+  for(const place of Array.isArray(body?.places)?body.places:[]){
+   const location=point(place?.location)
+   if(!location||typeof place.id!=='string'||found.has(place.id))continue
+   if(place.businessStatus==='CLOSED_PERMANENTLY'||place.businessStatus==='CLOSED_TEMPORARILY')continue
+   const distance=milesBetween(origin,location)
+   if(distance>radiusMiles)continue
+   const types=Array.isArray(place.types)?place.types.filter(t=>typeof t==='string').slice(0,30):[]
+   found.set(place.id,{placeId:place.id,name:text(place.displayName?.text,200),address:text(place.formattedAddress),location,
+    segment:buyer.segment,buyerType:buyer.key,primaryType:text(place.primaryType,80),types,mapsUrl:text(place.googleMapsUri,500),distanceMiles:Math.round(distance*10)/10})
+  }
+ }
+ const organizations=[...found.values()].sort((a,b)=>a.distanceMiles-b.distanceMiles)
+ return {radiusMiles,buyerTypes,organizations,requests:buyerTypes.length,warnings}
 }

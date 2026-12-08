@@ -27,7 +27,7 @@ export default defineConfig(({ mode }) => {
             const chunks: Buffer[] = []; let size = 0
             for await (const chunk of req) { size += chunk.length; if (size > 2048) { res.statusCode = 413; res.end(); return } chunks.push(Buffer.from(chunk)) }
             const request = new Request('http://localhost/api/places', { method: req.method || 'POST', headers: { authorization: req.headers.authorization || '', 'content-type': req.headers['content-type'] || '', 'x-beta-code': String(req.headers['x-beta-code'] || '') }, ...(req.method === 'POST' ? { body: Buffer.concat(chunks) } : {}) })
-            const caps = { CATE_PLACES_NEARBY_MONTHLY_CAP: env.CATE_PLACES_NEARBY_MONTHLY_CAP, CATE_PLACES_DETAILS_MONTHLY_CAP: env.CATE_PLACES_DETAILS_MONTHLY_CAP }
+            const caps = { CATE_PLACES_NEARBY_MONTHLY_CAP: env.CATE_PLACES_NEARBY_MONTHLY_CAP, CATE_PLACES_DETAILS_MONTHLY_CAP: env.CATE_PLACES_DETAILS_MONTHLY_CAP, CATE_PLACES_TEXT_MONTHLY_CAP: env.CATE_PLACES_TEXT_MONTHLY_CAP }
             const response = env.SUPABASE_SERVICE_ROLE_KEY
               ? await handleGooglePlaces(request, { url: env.VITE_SUPABASE_URL || '', anonKey: env.VITE_SUPABASE_ANON_KEY || '', serviceKey: env.SUPABASE_SERVICE_ROLE_KEY, apiKey: env.GOOGLE_PLACES_API_KEY || '', env: caps })
               : await handlePreviewPlaces(request, { apiKey: env.GOOGLE_PLACES_API_KEY || '', accessCode: env.BETA_ACCESS_CODE || '', env: caps }, { store: devStore })

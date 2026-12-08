@@ -76,9 +76,9 @@ test('Google errors map to plain messages without leaking details',async()=>{
 })
 
 test('configured caps can lower the default but never exceed the free tier',()=>{
- assert.deepEqual(monthlyCaps({}),{nearby_pro:4500,details_enterprise:900})
- assert.deepEqual(monthlyCaps({CATE_PLACES_NEARBY_MONTHLY_CAP:'100',CATE_PLACES_DETAILS_MONTHLY_CAP:'50'}),{nearby_pro:100,details_enterprise:50})
- assert.deepEqual(monthlyCaps({CATE_PLACES_NEARBY_MONTHLY_CAP:'99999',CATE_PLACES_DETAILS_MONTHLY_CAP:'-1'}),{nearby_pro:5000,details_enterprise:900})
+ assert.deepEqual(monthlyCaps({}),{nearby_pro:4500,details_enterprise:900,text_pro:4500})
+ assert.deepEqual(monthlyCaps({CATE_PLACES_NEARBY_MONTHLY_CAP:'100',CATE_PLACES_DETAILS_MONTHLY_CAP:'50'}),{nearby_pro:100,details_enterprise:50,text_pro:4500})
+ assert.deepEqual(monthlyCaps({CATE_PLACES_NEARBY_MONTHLY_CAP:'99999',CATE_PLACES_DETAILS_MONTHLY_CAP:'-1'}),{nearby_pro:5000,details_enterprise:900,text_pro:4500})
 })
 
 test('the usage cap migration is service-only and bounded by the free tier',()=>{
@@ -86,7 +86,7 @@ test('the usage cap migration is service-only and bounded by the free tier',()=>
  const sql=readFileSync(new URL(readdirSync(dir).find(n=>n.endsWith('_lcc_beta_schema.sql')),dir),'utf8')
  assert.match(sql,/grant execute on function lcc\.reserve_google_places_call\(text, integer\) to service_role;/)
  assert.match(sql,/revoke all on function lcc\.reserve_google_places_call\(text, integer\) from public, anon, authenticated;/)
- assert.match(sql,/when 'nearby_pro' then 5000 else 1000/)
+ assert.match(sql,/when 'details_enterprise' then 1000 else 5000/)
  assert.match(sql,/used < monthly_cap/)
 })
 
@@ -120,4 +120,21 @@ test('the browser cannot send arbitrary types, keys or extra fields',async()=>{
  }
  const d=deps(),res=await handleGooglePlaces(request({action:'nearby',latitude:36.1,longitude:-86.7,radiusMiles:20,segments:['office']}),config,d.deps)
  assert.equal(res.status,200);assert.deepEqual((await res.json()).command,{center:{latitude:36.1,longitude:-86.7},radiusMiles:20,segments:['office']})
+})
+
+test('territory search: one strict Text Search per buyer type over the radius box, Pro fields only',async()=>{
+ const {searchTerritory}=await import('../server/google-places.mjs')
+ const center={latitude:36.15,longitude:-86.78},bodies=[],reserved=[]
+ const near={id:'p_near',displayName:{text:'Near Law'},formattedAddress:'A',location:{latitude:36.16,longitude:-86.78},types:['lawyer'],businessStatus:'OPERATIONAL'}
+ const far={id:'p_far',displayName:{text:'Far Law'},formattedAddress:'B',location:{latitude:36.30,longitude:-86.60},types:['lawyer'],businessStatus:'OPERATIONAL'}
+ const closed={...near,id:'p_closed',businessStatus:'CLOSED_PERMANENTLY'}
+ const fetch=async(url,init)=>{assert.equal(url,'https://places.googleapis.com/v1/places:searchText');assert.doesNotMatch(init.headers['X-Goog-FieldMask'],/websiteUri|rating|nextPageToken/);bodies.push(JSON.parse(init.body));return new Response(JSON.stringify({places:[far,near,closed]}),{status:200})}
+ const result=await searchTerritory({center,radiusMiles:10,buyerTypes:['law_firm','hospital']},{apiKey:'k',fetch,reserve:async sku=>{reserved.push(sku);return true}})
+ assert.deepEqual(reserved,['text_pro','text_pro'])
+ assert.deepEqual(bodies.map(b=>[b.textQuery,b.includedType,b.strictTypeFiltering,b.pageSize]),[['law firm','lawyer',true,20],['hospital','hospital',true,20]])
+ const box=bodies[0].locationRestriction.rectangle
+ assert.ok(box.low.latitude<center.latitude&&box.high.latitude>center.latitude&&Math.abs(box.high.latitude-center.latitude-10/69)<1e-9)
+ assert.deepEqual(result.organizations.map(o=>[o.placeId,o.buyerType,o.segment]),[['p_near','law_firm','office']])
+ await assert.rejects(searchTerritory({center,radiusMiles:31},{apiKey:'k',fetch,reserve:async()=>true}),/at most 30/)
+ await assert.rejects(searchTerritory({center,radiusMiles:5,buyerTypes:['pizza']},{apiKey:'k',fetch,reserve:async()=>true}),/Unknown buyer/)
 })

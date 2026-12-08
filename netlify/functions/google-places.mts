@@ -8,6 +8,7 @@ export default (request:Request)=>{
  const env={
   CATE_PLACES_NEARBY_MONTHLY_CAP:Netlify.env.get('CATE_PLACES_NEARBY_MONTHLY_CAP'),
   CATE_PLACES_DETAILS_MONTHLY_CAP:Netlify.env.get('CATE_PLACES_DETAILS_MONTHLY_CAP'),
+  CATE_PLACES_TEXT_MONTHLY_CAP:Netlify.env.get('CATE_PLACES_TEXT_MONTHLY_CAP'),
  }
  const apiKey=Netlify.env.get('GOOGLE_PLACES_API_KEY')||''
  const serviceKey=Netlify.env.get('SUPABASE_SERVICE_ROLE_KEY')||''

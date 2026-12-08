@@ -1,5 +1,5 @@
 import {timingSafeEqual,createHash} from 'node:crypto'
-import {lookupRestaurant,searchNearbyOrganizations,monthlyCaps,PlacesError} from './google-places.mjs'
+import {lookupRestaurant,searchNearbyOrganizations,searchTerritory,monthlyCaps,PlacesError} from './google-places.mjs'
 import {readCommand,json,STATUS} from './google-places-http.mjs'
 
 // Preview mode: no database. Access is a shared beta code; the monthly cap is a
@@ -25,7 +25,7 @@ export function blobReserve(store,caps,{now=()=>new Date(),attempts=8}={}){
 
 export async function usageThisMonth(store,now=new Date()){
  const month=billingMonth(now),out={}
- for(const sku of ['nearby_pro','details_enterprise']){const v=await store.get(`${month}/${sku}`,{type:'json',consistency:'strong'});out[sku]=Number.isInteger(v?.used)?v.used:0}
+ for(const sku of ['nearby_pro','details_enterprise','text_pro']){const v=await store.get(`${month}/${sku}`,{type:'json',consistency:'strong'});out[sku]=Number.isInteger(v?.used)?v.used:0}
  return out
 }
 
@@ -34,7 +34,7 @@ const codeMatches=(given,expected)=>timingSafeEqual(digest(given),digest(expecte
 
 // POST /api/places in preview mode. If BETA_ACCESS_CODE is set, header X-Beta-Code must match it.
 // Without it, access relies on the Netlify site being private (team login required).
-export async function handlePreviewPlaces(request,config,{store,fetch=globalThis.fetch,lookup=lookupRestaurant,search=searchNearbyOrganizations}={}){
+export async function handlePreviewPlaces(request,config,{store,fetch=globalThis.fetch,lookup=lookupRestaurant,search=searchNearbyOrganizations,territory=searchTerritory}={}){
  if(request.method!=='POST')return json({error:'POST required'},405)
  if((config.accessCode&&config.accessCode.length<12)||!config.apiKey||!store)return json({error:'Google Places preview is not configured'},503)
  if(config.accessCode){
@@ -48,7 +48,9 @@ export async function handlePreviewPlaces(request,config,{store,fetch=globalThis
  try{
   if(command.action==='usage')return json({usage:await usageThisMonth(store),caps})
   const options={apiKey:config.apiKey,fetch,reserve:blobReserve(store,caps)}
+  const center={latitude:command.latitude,longitude:command.longitude}
   const result=command.action==='restaurant'?{restaurant:await lookup(command.placeId,options)}
+   :command.action==='territory'?await territory({center,radiusMiles:command.radiusMiles,buyerTypes:command.buyerTypes},options)
    :await search({center:{latitude:command.latitude,longitude:command.longitude},radiusMiles:command.radiusMiles,segments:command.segments},options)
   return json(result)
  }catch(error){

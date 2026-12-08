@@ -1,5 +1,5 @@
 import {createClient} from '@supabase/supabase-js'
-import {lookupRestaurant,searchNearbyOrganizations,monthlyCaps,PlacesError,SEGMENTS} from './google-places.mjs'
+import {lookupRestaurant,searchNearbyOrganizations,searchTerritory,monthlyCaps,PlacesError,SEGMENTS,BUYER_KEYS} from './google-places.mjs'
 
 export const json=(body,status=200)=>new Response(JSON.stringify(body),{status,headers:{'Content-Type':'application/json','Cache-Control':'no-store'}})
 export const STATUS={invalid:400,not_found:404,cap_reached:429,google_quota:503,rejected:502,unavailable:503}
@@ -13,6 +13,8 @@ export async function readCommand(request){
  if(!value||typeof value!=='object'||Array.isArray(value))throw new Error('Invalid command')
  const keys=Object.keys(value).sort().join(',')
  if(value.action==='usage'&&keys==='action')return value
+ if(value.action==='territory'&&['action,latitude,longitude,radiusMiles','action,buyerTypes,latitude,longitude,radiusMiles'].includes(keys)
+  &&[value.latitude,value.longitude,value.radiusMiles].every(Number.isFinite)&&(value.buyerTypes===undefined||Array.isArray(value.buyerTypes)&&value.buyerTypes.length<=BUYER_KEYS.length))return value
  if(value.action==='restaurant'&&keys==='action,placeId'&&typeof value.placeId==='string')return value
  if(value.action==='nearby'&&['action,latitude,longitude,radiusMiles','action,latitude,longitude,radiusMiles,segments'].includes(keys)
   &&[value.latitude,value.longitude,value.radiusMiles].every(Number.isFinite)&&(value.segments===undefined||Array.isArray(value.segments)&&value.segments.length<=SEGMENTS.length))return value
@@ -20,7 +22,7 @@ export async function readCommand(request){
 }
 
 // POST /api/places — internal Cate team only. The API key and usage caps stay server-side.
-export async function handleGooglePlaces(request,config,{makeClient=createClient,fetch=globalThis.fetch,lookup=lookupRestaurant,search=searchNearbyOrganizations}={}){
+export async function handleGooglePlaces(request,config,{makeClient=createClient,fetch=globalThis.fetch,lookup=lookupRestaurant,search=searchNearbyOrganizations,territory=searchTerritory}={}){
  if(request.method!=='POST')return json({error:'POST required'},405)
  const authorization=request.headers.get('authorization')||''
  if(!/^Bearer [^\s]+$/i.test(authorization)||authorization.length>10000)return json({error:'Sign in to use Google Places search'},401)
@@ -52,7 +54,9 @@ export async function handleGooglePlaces(request,config,{makeClient=createClient
    return json({usage:Object.fromEntries((usage.data||[]).map(r=>[r.sku,r.used])),caps})
   }
   const options={apiKey:config.apiKey,fetch,reserve}
+  const center={latitude:command.latitude,longitude:command.longitude}
   const result=command.action==='restaurant'?{restaurant:await lookup(command.placeId,options)}
+   :command.action==='territory'?await territory({center,radiusMiles:command.radiusMiles,buyerTypes:command.buyerTypes},options)
    :await search({center:{latitude:command.latitude,longitude:command.longitude},radiusMiles:command.radiusMiles,segments:command.segments},options)
   return json(result)
  }catch(error){

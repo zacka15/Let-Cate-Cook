@@ -1,9 +1,10 @@
-import { useCallback, useEffect, useState, type FormEvent, type ReactNode } from 'react'
+import { Fragment, useCallback, useEffect, useState, type FormEvent, type ReactNode } from 'react'
 import type { Session } from '@supabase/supabase-js'
 import { configured, supabase } from './supabase'
-import { betaCode, lookupRestaurant, placesUsage, searchNearby, type Usage } from './places'
+import { betaCode, lookupRestaurant, placesUsage, searchTerritory, type Usage } from './places'
 import { clearPreview, store, type Prospect, type Restaurant } from './store'
 import { buildStrategy } from './strategy'
+import { BUYERS, fitScore, prospectPlan } from './buyers'
 import { SAMPLE_RESTAURANT, sampleProspects } from './fixtures'
 
 const TIERS: Record<string, string> = { under_20: 'Under $20', '20_to_45': '$20–45', over_45: 'Over $45' }
@@ -100,7 +101,7 @@ function Console() {
         </div>
         {usage && <div className="card small"><h3>Google Places this month</h3>
           <p>Restaurant lookups: {usage.usage.details_enterprise} of {usage.caps.details_enterprise}</p>
-          <p>Nearby searches: {usage.usage.nearby_pro} of {usage.caps.nearby_pro}</p>
+          <p>Territory searches: {usage.usage.text_pro ?? 0} of {usage.caps.text_pro ?? 4500}</p>
           <p className="hint">Caps stay under Google's free tier. Calls stop at the cap.</p></div>}
       </section>
       <section>{current ? <RestaurantDetail key={current.id} restaurant={current} onChanged={() => { void load(); refreshUsage() }} /> : <div className="card muted">Pick a restaurant to see its territory and strategy.</div>}</section>
@@ -135,7 +136,7 @@ function RestaurantDetail({ restaurant: r, onChanged }: { restaurant: Restaurant
   const [prospects, setProspects] = useState<Prospect[]>([])
   const [radius, setRadius] = useState(10); const [busy, setBusy] = useState(false)
   const [message, setMessage] = useState(''); const [error, setError] = useState('')
-  const [filter, setFilter] = useState<number>(30)
+  const [filter, setFilter] = useState<number>(30); const [open, setOpen] = useState<string | null>(null)
   const loadProspects = useCallback(async () => { setProspects(await store.prospects(r.id)) }, [r.id])
   useEffect(() => { void loadProspects() }, [loadProspects])
 
@@ -149,20 +150,20 @@ function RestaurantDetail({ restaurant: r, onChanged }: { restaurant: Restaurant
     if (r.latitude == null || r.longitude == null) { setError('No location on file (Google allows keeping it 30 days). Re-add the restaurant by its Place ID to refresh it.'); return }
     setBusy(true); setError(''); setMessage('')
     try {
-      const result = await searchNearby({ latitude: r.latitude, longitude: r.longitude }, radius)
+      const result = await searchTerritory({ latitude: r.latitude, longitude: r.longitude }, radius)
       const now = new Date().toISOString()
       await store.addProspects(result.organizations.map(o => ({
         restaurant_id: r.id, google_place_id: o.placeId, name: o.name, address: o.address || null, google_maps_uri: o.mapsUrl || null,
-        primary_type: o.primaryType || null, segment: o.segment, distance_miles: o.distanceMiles,
+        primary_type: o.primaryType || null, segment: o.segment, buyer_type: o.buyerType, fit_score: null, distance_miles: o.distanceMiles,
         radius_band: o.distanceMiles <= 10 ? 10 : o.distanceMiles <= 20 ? 20 : 30,
         latitude: o.location.latitude, longitude: o.location.longitude, location_fetched_at: now,
       })))
-      setMessage(`Found ${result.organizations.length} within ${radius} mi using ${result.requests} searches.${result.warnings.length ? ' Some segments failed: ' + result.warnings.join('; ') : ''}`)
+      setMessage(`Found ${result.organizations.length} within ${radius} mi using ${result.requests} Google searches (one per buyer type).${result.warnings.length ? ' Some buyer types failed: ' + result.warnings.join('; ') : ''}`)
       await loadProspects(); onChanged(); setFilter(Math.max(filter, radius))
     } catch (e) { setError(e instanceof Error ? e.message : 'Search failed') } finally { setBusy(false) }
   }
   const toggleService = (s: string) => update({ service_types: r.service_types.includes(s) ? r.service_types.filter(x => x !== s) : [...r.service_types, s] })
-  const shown = prospects.filter(p => p.distance_miles <= filter)
+  const shown = prospects.filter(p => p.distance_miles <= filter).map(p => ({ ...p, fit: fitScore(r, p) })).sort((a, b) => b.fit.score - a.fit.score)
   const counts = [10, 20, 30].map(m => prospects.filter(p => p.distance_miles <= m).length)
   const plays = buildStrategy(r, prospects)
   const sample = r.google_place_id.startsWith('SAMPLE_')
@@ -193,7 +194,7 @@ function RestaurantDetail({ restaurant: r, onChanged }: { restaurant: Restaurant
       <div className="plays">{plays.map(play => <div key={play.key} className="play">
         <h3>{play.title} <span className="muted">({play.prospects.length})</span></h3>
         <p className="hint">{play.why}</p>
-        <ul>{play.prospects.map(p => <li key={p.id}>{p.name} <span className="muted small">{p.distance_miles} mi</span></li>)}
+        <ul>{play.prospects.map(p => <li key={p.id}><button className="link" onClick={() => { setOpen(p.id); document.getElementById(`p-${p.id}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' }) }}>{p.name}</button> <span className="muted small">{BUYERS[p.buyer_type || '']?.label ?? ''} · {p.distance_miles} mi · fit {p.fit}</span></li>)}
           {!play.prospects.length && <li className="muted">Run a territory search to fill this in.</li>}</ul>
       </div>)}</div>
     </div>
@@ -204,19 +205,47 @@ function RestaurantDetail({ restaurant: r, onChanged }: { restaurant: Restaurant
         {[10, 20, 30].map(m => <button key={m} className={m === radius ? 'chip active' : 'chip'} onClick={() => setRadius(m)}>{m} mi</button>)}
         <button onClick={find} disabled={busy}>{busy ? 'Searching…' : 'Find organizations'}</button>
       </div>
-      <p className="hint">One search uses 4 Google requests (offices, medical, schools and community, venues), up to 20 places each, nearest first.</p></>}
+      <p className="hint">Searches {Object.keys(BUYERS).length} buyer types that order catering (offices, law and accounting firms, practices, hospitals, schools, universities, churches, hotels, venues and more) across the whole radius: {Object.keys(BUYERS).length} Google requests, up to 20 best matches each.</p></>}
       {sample && <p className="hint">Sample data. Add a real restaurant by Place ID to search Google.</p>}
       {message && <p role="status">{message}</p>}
       {error && <p className="error" role="alert">{error}</p>}
       <div className="row-inline" role="group" aria-label="Show within">
         {[10, 20, 30].map((m, i) => <button key={m} className={m === filter ? 'chip active' : 'chip'} onClick={() => setFilter(m)}>Within {m} mi · {counts[i]}</button>)}
       </div>
-      <table><thead><tr><th>Organization</th><th>Segment</th><th>Miles</th><th>Status</th></tr></thead><tbody>
-        {shown.map(p => <tr key={p.id}><td>{p.google_maps_uri ? <a href={p.google_maps_uri} target="_blank" rel="noreferrer">{p.name}</a> : p.name}<div className="muted small">{p.address}</div></td>
-          <td>{SEGMENT_LABEL[p.segment]}</td><td>{p.distance_miles}</td>
-          <td><select aria-label={`Status for ${p.name}`} value={p.status} onChange={e => setStatus(p, e.target.value)}>{Object.entries(STATUSES).map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></td></tr>)}
-        {!shown.length && <tr><td colSpan={4} className="muted">No organizations yet.</td></tr>}
+      <p className="hint">Ranked by fit. Click an organization for the reasoning and a plan for that prospect.</p>
+      <table><thead><tr><th>Organization</th><th>Type</th><th>Miles</th><th>Fit</th><th>Status</th></tr></thead><tbody>
+        {shown.map(p => <Fragment key={p.id}><tr id={`p-${p.id}`} className={open === p.id ? 'open' : ''}>
+          <td><button className="link strong" aria-expanded={open === p.id} onClick={() => setOpen(open === p.id ? null : p.id)}>{p.name}</button><div className="muted small">{p.address}</div></td>
+          <td>{BUYERS[p.buyer_type || '']?.label ?? SEGMENT_LABEL[p.segment]}</td><td>{p.distance_miles}</td>
+          <td><span className={`fit fit-${p.fit.score >= 70 ? 'high' : p.fit.score >= 50 ? 'mid' : 'low'}`}>{p.fit.score}</span></td>
+          <td><select aria-label={`Status for ${p.name}`} value={p.status} onChange={e => setStatus(p, e.target.value)}>{Object.entries(STATUSES).map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></td></tr>
+          {open === p.id && <tr className="plan-row"><td colSpan={5}><ProspectPanel restaurant={r} prospect={p} reasons={p.fit.reasons} /></td></tr>}</Fragment>)}
+        {!shown.length && <tr><td colSpan={5} className="muted">No organizations yet.</td></tr>}
       </tbody></table>
     </div>
   </>
+}
+
+function ProspectPanel({ restaurant, prospect, reasons }: { restaurant: Restaurant; prospect: Prospect; reasons: string[] }) {
+  const plan = prospectPlan(restaurant, prospect)
+  return <div className="plan">
+    <div>
+      <h4>Why this prospect</h4>
+      <ul>{reasons.map(x => <li key={x}>{x}</li>)}</ul>
+      {plan && <><h4>Who to reach</h4>
+        <ul>{plan.bookers.map(x => <li key={x}>{x}</li>)}</ul>
+        <p className="hint">Contact finding and email verification come next. For now, check their website or call the front desk and ask who books food for meetings and events.</p></>}
+    </div>
+    {plan ? <div>
+      <h4>Best-guess plan</h4>
+      <p><strong>{plan.offer}</strong></p>
+      <p><strong>Likely occasions:</strong> {plan.occasions.join('; ')}.</p>
+      <p><strong>Opening move:</strong> {plan.opener}</p>
+      <p><strong>Sample:</strong> {plan.sample}</p>
+      <p><strong>Timing:</strong> {plan.timing}</p>
+      <h4>Sequence</h4>
+      <ol>{plan.followUp.map(x => <li key={x}>{x}</li>)}</ol>
+      <p className="hint">Based on what organizations of this type usually do. Nothing is sent from here.</p>
+    </div> : <p className="muted">No plan yet for this kind of organization.</p>}
+  </div>
 }

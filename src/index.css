@@ -34,3 +34,14 @@ th, td { text-align: left; padding: 8px 6px; border-bottom: 1px solid #eee8de; v
 .card .row-inline { margin-bottom: 10px; }
 td select { padding: 4px 6px; font-size: 13px; }
 .card.small p { margin: 4px 0; font-size: 14px; }
+.link.strong { font-weight: 600; text-decoration: none; text-align: left; }
+.link.strong:hover { text-decoration: underline; }
+tr.open td { background: #fbf8f2; }
+.plan-row td { background: #fbf8f2; padding: 4px 12px 16px; }
+.plan { display: grid; grid-template-columns: 1fr 1.4fr; gap: 24px; font-size: 14px; }
+@media (max-width: 800px) { .plan { grid-template-columns: 1fr; } }
+.plan h4 { margin: 12px 0 6px; font-size: 13px; text-transform: uppercase; letter-spacing: .04em; color: #6e675c; }
+.plan ul, .plan ol { margin: 0; padding-left: 18px; } .plan li { margin: 3px 0; } .plan p { margin: 6px 0; }
+.fit { display: inline-block; min-width: 34px; text-align: center; padding: 2px 8px; border-radius: 99px; font-weight: 600; font-size: 13px; }
+.fit-high { background: #dff0d8; color: #2f6b2f; } .fit-mid { background: #fbe7c6; color: #7a4a00; } .fit-low { background: #eee8de; color: #6e675c; }
+.play .link { text-align: left; }

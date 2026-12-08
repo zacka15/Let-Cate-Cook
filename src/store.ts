@@ -8,7 +8,7 @@ export type Restaurant = {
 }
 export type Prospect = {
   id: string; restaurant_id: string; google_place_id: string; name: string; address: string | null; google_maps_uri: string | null
-  primary_type: string | null; segment: 'office' | 'medical' | 'school' | 'partner'; distance_miles: number; radius_band: number; status: string
+  primary_type: string | null; segment: 'office' | 'medical' | 'school' | 'partner'; buyer_type: string | null; fit_score: number | null; distance_miles: number; radius_band: number; status: string
   latitude: number | null; longitude: number | null; location_fetched_at: string | null
 }
 export type NewRestaurant = Omit<Restaurant, 'id' | 'org_id' | 'created_at' | 'price_tier' | 'service_types' | 'cate_offer' | 'volume_band' | 'sending_mode'>
@@ -84,7 +84,13 @@ export function previewStore(): Store {
     async prospects(restaurantId) { return load().prospects.filter(p => p.restaurant_id === restaurantId).sort((a, b) => a.distance_miles - b.distance_miles) },
     async addProspects(rows) {
       const s = load()
-      for (const row of rows) if (!s.prospects.some(p => p.restaurant_id === row.restaurant_id && p.google_place_id === row.google_place_id)) s.prospects.push({ ...row, id: id(), status: 'new' })
+      for (const row of rows) {
+        const existing = s.prospects.find(p => p.restaurant_id === row.restaurant_id && p.google_place_id === row.google_place_id)
+        if (!existing) s.prospects.push({ ...row, id: id(), status: 'new' })
+        else if (!existing.buyer_type) Object.assign(existing, { buyer_type: row.buyer_type, segment: row.segment, distance_miles: row.distance_miles })
+      }
+      // Drop untyped results from the earlier nearby search once a typed search has run.
+      if (rows.length) s.prospects = s.prospects.filter(p => p.restaurant_id !== rows[0].restaurant_id || p.buyer_type || p.status !== 'new')
       save(s)
     },
     async updateProspect(pid, fields) { const s = load(); const p = s.prospects.find(x => x.id === pid); if (p) Object.assign(p, fields); save(s) },

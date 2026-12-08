@@ -11,8 +11,11 @@ export type NearbyOrganization = {
   placeId: string; name: string; address: string; location: Point; segment: Segment
   primaryType: string; types: string[]; mapsUrl: string; distanceMiles: number
 }
+export type TerritoryOrganization = NearbyOrganization & { buyerType: string }
+export type TerritoryResult = { radiusMiles: number; organizations: TerritoryOrganization[]; requests: number; warnings: string[] }
 export type NearbyResult = { radiusMiles: number; segments: Segment[]; organizations: NearbyOrganization[]; requests: number; warnings: string[] }
-export type Usage = { usage: Record<'nearby_pro' | 'details_enterprise', number>; caps: Record<'nearby_pro' | 'details_enterprise', number> }
+type Sku = 'nearby_pro' | 'details_enterprise' | 'text_pro'
+export type Usage = { usage: Record<Sku, number>; caps: Record<Sku, number> }
 
 const CODE_KEY = 'let-cate-cook-beta-code'
 export const betaCode = {
@@ -41,4 +44,6 @@ async function call<T>(body: unknown): Promise<T> {
 export const lookupRestaurant = (placeId: string) => call<{ restaurant: PlaceRestaurant }>({ action: 'restaurant', placeId })
 export const searchNearby = (center: Point, radiusMiles: number) =>
   call<NearbyResult>({ action: 'nearby', latitude: center.latitude, longitude: center.longitude, radiusMiles })
+export const searchTerritory = (center: Point, radiusMiles: number) =>
+  call<TerritoryResult>({ action: 'territory', latitude: center.latitude, longitude: center.longitude, radiusMiles })
 export const placesUsage = () => call<Usage>({ action: 'usage' })

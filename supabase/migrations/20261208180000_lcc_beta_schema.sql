@@ -105,6 +105,8 @@ create table lcc.sales_prospects (
   google_maps_uri text,
   primary_type text,
   segment text not null check (segment in ('office','medical','school','partner')),
+  buyer_type text check (buyer_type ~ '^[a-z_]{2,40}$'),
+  fit_score smallint check (fit_score between 0 and 100),
   distance_miles numeric(5,1) not null check (distance_miles >= 0 and distance_miles <= 30),
   radius_band smallint not null check (radius_band in (10,20,30)),
   status text not null default 'new' check (status in ('new','researching','contact_found','queued','contacted','won','not_a_fit')),
@@ -191,7 +193,7 @@ revoke all on function lcc_private.forget_stale_google_locations() from public;
 -- Google is never called. Failed calls still count, which errs on the side of staying free.
 create table lcc_private.google_places_usage (
  month date not null,
- sku text not null check (sku in ('nearby_pro','details_enterprise')),
+ sku text not null check (sku in ('nearby_pro','details_enterprise','text_pro')),
  used integer not null default 0 check (used >= 0),
  updated_at timestamptz not null default clock_timestamp(),
  primary key (month, sku)
@@ -205,10 +207,10 @@ declare
  billing_month date := date_trunc('month', clock_timestamp() at time zone 'America/Los_Angeles')::date;
  reserved boolean;
 begin
- if target_sku is null or target_sku not in ('nearby_pro','details_enterprise') then
+ if target_sku is null or target_sku not in ('nearby_pro','details_enterprise','text_pro') then
   raise exception 'Unknown Google Places SKU' using errcode = '22023';
  end if;
- if monthly_cap is null or monthly_cap < 0 or monthly_cap > (case target_sku when 'nearby_pro' then 5000 else 1000 end) then
+ if monthly_cap is null or monthly_cap < 0 or monthly_cap > (case target_sku when 'details_enterprise' then 1000 else 5000 end) then
   raise exception 'Google Places cap must stay within the free tier' using errcode = '22023';
  end if;
  insert into lcc_private.google_places_usage (month, sku) values (billing_month, target_sku) on conflict do nothing;
