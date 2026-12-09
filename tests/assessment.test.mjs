@@ -112,3 +112,19 @@ test('customer reviews are not evidence',()=>{
   {url:'https://exodusfamilypracticeime.com/',html:'<p>Did my immigration exam here and cant speak highly enough! The staff made the ceremony of paperwork painless.</p>'}]})
  assert.equal(a.signals.length,0)
 })
+
+// Regressions from the second live run (Salento Italia, Donelson).
+test('a namesake firm in another state is shown but not scored',()=>{
+ const a=assessOrganization({name:'Hogan & Hogan',address:'2100 West End Ave, Nashville, TN 37203, USA',website:'https://www.hoganlegal.com/',pages:[
+  {url:'https://www.hoganlegal.com/',html:'<p>Our probate attorneys host free estate planning seminars every month for families.</p><p>Hogan &amp; Hogan, 101 Main St, Tampa, FL 33602</p>'}]})
+ assert.deepEqual(a.located_elsewhere,['FL'])
+ assert.equal(a.score_adjust,0);assert.equal(a.confidence,'low')
+ assert.match(a.summary,/addresses in FL, not TN/)
+})
+
+test('press-release headlines and form labels are not events or meetings',()=>{
+ const a=assessOrganization({name:'Kroger',website:'https://www.thekrogerco.com/',pages:[
+  {url:'https://www.thekrogerco.com/',html:'<h3>Between Holiday Celebrations, Kroger Helps Answer &#8220;What’s for Dinner?&#8221;</h3><label>Reason for Scheduling Meeting Room</label><p>Kroger announces its third quarter conference call with investors next week.</p>'},
+  {url:'https://www.thekrogerco.com/ir-feed-item/q3-call/',html:'<p>Join our annual meeting and holiday party for investors.</p>'}]})
+ assert.equal(a.signals.length,0)
+})

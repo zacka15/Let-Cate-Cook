@@ -26,7 +26,7 @@ export type Assessment = {
   version: number; method: 'rules' | 'ai'; assessed_at: string
   buys_food: 'strong' | 'some' | 'none_found' | 'against' | 'unknown'; confidence: 'high' | 'medium' | 'low'
   score_adjust: number; signals: Signal[]; headcount: Measure | null; locations: Measure | null
-  occasions: string[]; site_mismatch?: boolean; booker: { name: string; title: string; email: string | null; source: string } | null; summary: string
+  occasions: string[]; site_mismatch?: boolean; located_elsewhere?: string[]; booker: { name: string; title: string; email: string | null; source: string } | null; summary: string
 }
 export type NewRestaurant = Omit<Restaurant, 'id' | 'org_id' | 'created_at' | 'price_tier' | 'service_types' | 'cate_offer' | 'volume_band' | 'sending_mode'>
 export type NewProspect = Omit<Prospect, 'id' | 'status'>

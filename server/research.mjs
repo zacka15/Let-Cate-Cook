@@ -7,7 +7,7 @@ import {assessOrganization,OTHERS_PAGE} from './assessment.mjs'
 // website, looking for who books food (office manager, events, practice manager...).
 // Only public pages on the prospect's own site are read. Nothing is sent to the prospect.
 
-export const CONTACT_FIELDS=['id','displayName','websiteUri','nationalPhoneNumber'].join(',')
+export const CONTACT_FIELDS=['id','displayName','formattedAddress','websiteUri','nationalPhoneNumber'].join(',')
 // Pages that list people (for contacts) and pages that show gatherings (for the assessment).
 const EVIDENCE_HINT=/events?|calendar|seminars?|trainings?|classes|careers|jobs|join|weddings|private-events|rentals?|venue|facilities|meeting|conference|community|ministries/i
 const PAGE_HINT=/contact|about|team|staff|people|leadership|our-firm|attorneys|lawyers|providers|doctors|directory|management|administration|events|meetings|catering|private-dining|group-sales|faculty|office/i
@@ -57,15 +57,16 @@ async function fetchPage(raw,{fetch,lookup,timeoutMs=4000}){
  return null
 }
 
-const decode=s=>s.replace(/&nbsp;/g,' ').replace(/&amp;/g,'&').replace(/&#39;|&rsquo;|&#8217;/g,'’').replace(/&quot;/g,'"').replace(/&lt;/g,'<').replace(/&gt;/g,'>').replace(/&#64;|&commat;/g,'@').replace(/&#46;/g,'.')
+const decode=s=>s.replace(/&#(\d{2,6});/g,(_,n)=>{const c=Number(n);return c>0&&c<0x110000?String.fromCodePoint(c):' '}).replace(/&#x([0-9a-f]{2,5});/gi,(_,h)=>String.fromCodePoint(parseInt(h,16))).replace(/&nbsp;/g,' ').replace(/&amp;/g,'&').replace(/&#39;|&rsquo;|&#8217;/g,'’').replace(/&quot;/g,'"').replace(/&lt;/g,'<').replace(/&gt;/g,'>').replace(/&#64;|&commat;/g,'@').replace(/&#46;/g,'.')
 export function pageText(html){
- return decode(html.replace(/<(script|style|noscript|svg)[\s\S]*?<\/\1>/gi,' ').replace(/<br\s*\/?>|<\/(p|div|li|h\d|tr|td|section|article|span|a)>/gi,'\n').replace(/<[^>]+>/g,' '))
+ return decode(html.replace(/<(script|style|noscript|svg)[\s\S]*?<\/\1>/gi,' ').replace(/<br\s*\/?>|<\/(p|div|li|h\d|tr|td|th|section|article|span|a|label|button|option|dt|dd|figcaption|blockquote|header|footer|nav|form)>/gi,'\n').replace(/<[^>]+>/g,' '))
   .split('\n').map(l=>l.replace(/\s+/g,' ').trim()).filter(Boolean)
 }
 
 const NAME=/\b([A-Z][a-z’'-]+(?: [A-Z]\.)?(?: [A-Z][a-z’'-]+){1,2})\b/
 const ORG_WORDS=/\b(Law|Firm|LLC|LLP|PLLC|Inc|Group|Company|Co|Center|Centre|Clinic|Office|Offices|Associates|Partners|Hotel|Church|School|University|Hospital|Medical|Dental|Health|Bank|Insurance|Realty|Venue|Studio|Services|Solutions|Chicago|Nashville|Street|Suite|Floor)\b/
-const NOT_NAMES=/^(Office|Practice|Executive|Events?|Director|Manager|Sales|General|Managing|Human|Contact|About|Our|The|Meet|Read|Learn|Main|Front|Group|Private|Client|Patient|New|Get|View|Click|Call|Email|Phone|Fax|Suite|Street|Avenue|Chicago|Nashville)\b/
+const US_STATES=/\b(Alabama|Alaska|Arizona|Arkansas|California|Colorado|Connecticut|Delaware|Florida|Georgia|Hawaii|Idaho|Illinois|Indiana|Iowa|Kansas|Kentucky|Louisiana|Maine|Maryland|Massachusetts|Michigan|Minnesota|Mississippi|Missouri|Montana|Nebraska|Nevada|Ohio|Oklahoma|Oregon|Pennsylvania|Tennessee|Texas|Utah|Vermont|Virginia|Washington|Wisconsin|Wyoming)\b/
+const NOT_NAMES=/^(In|At|Of|For|With|From|And|To|By|On|Serving|Located|Visit|Call|Your|Office|Practice|Executive|Events?|Director|Manager|Sales|General|Managing|Human|Contact|About|Our|The|Meet|Read|Learn|Main|Front|Group|Private|Client|Patient|New|Get|View|Click|Call|Email|Phone|Fax|Suite|Street|Avenue|Chicago|Nashville)\b/
 
 export function extractContacts(pages,domain){
  const emails=new Map(),phones=new Set(),people=[]
@@ -83,7 +84,7 @@ export function extractContacts(pages,domain){
    // Name on the same line ("Jane Doe, Office Manager") or the line just above or below.
    for(const candidate of [line,lines[i-1]||'',lines[i+1]||'']){
     const m=candidate.match(NAME)
-    if(m&&!NOT_NAMES.test(m[1])&&!ORG_WORDS.test(m[1])&&!BOOKER_TITLES.some(t=>m[1].toLowerCase().includes(t))&&m[1].split(' ').length<=3){
+    if(m&&!NOT_NAMES.test(m[1])&&!ORG_WORDS.test(m[1])&&!US_STATES.test(m[1])&&!BOOKER_TITLES.some(t=>m[1].toLowerCase().includes(t))&&m[1].split(' ').length<=3){
      if(!people.some(p=>p.name===m[1]))people.push({name:m[1],title:title.replace(/\b\w/g,c=>c.toUpperCase()),source:url,line:line.slice(0,140)})
      break
     }
@@ -152,7 +153,7 @@ export async function researchProspect({placeId},{apiKey,fetch=globalThis.fetch,
   return {...p,email:listed?.email||null,guesses:listed?[]:candidateEmails(p.name,domain,pattern)}
  })
  return {website:home?.url||website,phone,domain,pages:pages.map(p=>p.url),emails:found.emails,phones:found.phones,people,pattern,
-  assessment:assessOrganization({pages,people,website,name:details.displayName?.text||''}),
+  assessment:assessOrganization({pages,people,website,name:details.displayName?.text||'',address:typeof details.formattedAddress==='string'?details.formattedAddress:''}),
   note:home?(people.length?'':'No named office manager or events contact on the site. Use the general email or call and ask who books food for meetings.'):'The website could not be read automatically.'}
 }
 

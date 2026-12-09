@@ -88,3 +88,8 @@ test('no website: assessment is unknown, not negative',async()=>{
  assert.equal(r.assessment.buys_food,'unknown')
  assert.equal(r.assessment.score_adjust,0)
 })
+
+test('a state name next to a title is not a person',()=>{
+ const html='<p>In Florida, Owner</p><p>Paula Perez</p><p>Office Manager</p>'
+ assert.deepEqual(extractContacts([{url:'https://x.example/',html}],'x.example').people.map(p=>p.name),['Paula Perez'])
+})

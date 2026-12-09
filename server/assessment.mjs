@@ -23,7 +23,7 @@ export const SIGNALS=[
  {kind:'meetings',label:'Holds meetings on site',weight:2,occasion:'meetings',
   re:/\b(board meetings?|staff meetings?|client meetings?|team meetings?|general meetings?|monthly meetings?|conference rooms?|boardroom|meeting (rooms?|space))\b/i},
  {kind:'events',label:'Runs events',weight:2,occasion:'events',
-  re:/\b(galas?|fundraisers?|open houses?|banquets?|receptions?|conferences?|retreats?|graduations?|ceremon(y|ies)|celebrations?|grand opening|awards? (night|dinner|ceremony)|tournaments?|homecoming|commencement|upcoming events|events calendar|annual (dinner|meeting|event|party))\b/i},
+  re:/\b(galas?|fundraisers?|open houses?|banquets?|receptions?|conferences?(?! call)|retreats?|graduations?|ceremon(y|ies)|celebrations?|grand opening|awards? (night|dinner|ceremony)|tournaments?|homecoming|commencement|upcoming events|events calendar|annual (dinner|meeting|event|party))\b/i},
  {kind:'vendor_list',label:'Uses approved or preferred caterers',weight:3,occasion:'preferred_vendor',
   re:/\b(preferred|approved|recommended) (vendors?|caterers?|catering partners?)\b|\boutside (caterers?|catering) (is |are )?(welcome|allowed|permitted)\b|\bbring (in )?your own caterer\b/i},
  {kind:'growth',label:'Growing or hiring',weight:1,occasion:null,
@@ -51,8 +51,14 @@ const numberOf=s=>Number(String(s).replace(/,/g,''))
 // One line counts once per signal; menus and navigation (very short lines) are skipped
 // for the weaker signals so a nav link called "Events" doesn't count as running events.
 // Pages about other people's businesses: news, blogs, case studies, client industries, reviews.
-export const OTHERS_PAGE=/\/(news|blog|blogs|articles?|press|stories|case-stud(y|ies)|industries|clients|portfolio|testimonials?|reviews?|directory|tenants|listings?)(\/|$)/i
+export const OTHERS_PAGE=/\/(news|newsroom|media|investors?|ir|ir-[a-z-]+|feed|press-releases?|blog|blogs|articles?|press|stories|case-stud(y|ies)|industries|clients|portfolio|testimonials?|reviews?|directory|tenants|listings?)(\/|$)/i
 // A customer review or testimonial ("I had my exam here and they were great!").
+// A headline, menu item or form label: mostly Capitalized Words and no sentence ("Reason for Scheduling Meeting Room").
+function headline(line){
+ if(/[.!?]\s*$/.test(line)||/[.!?]\s/.test(line))return false
+ const ws=line.split(/\s+/).filter(w=>w.length>3)
+ return ws.length>=2&&ws.filter(w=>/^[A-Z“"']/.test(w)).length/ws.length>=0.7
+}
 const REVIEW_LINE=/\b(I|I'm|I've|my|me)\b.*\b(here|they|staff|recommend|experience|visit|thank)\b|★|⭐|\b\d(\.\d)? stars?\b/i
 
 function scan(pages){
@@ -64,9 +70,11 @@ function scan(pages){
   for(const raw of pageText(html)){
    const line=raw.trim();if(line.length<6||line.length>600)continue
    if(REVIEW_LINE.test(line))continue
+   const isHeadline=headline(line)
    const words=line.split(' ').length
    for(const s of SIGNALS){
     if(words<4&&s.weight<3&&s.weight>0)continue
+    if(isHeadline&&s.weight>0&&s.kind!=='vendor_list')continue
     const m=line.match(s.re);if(!m)continue
     const key=`${s.kind}|${line.toLowerCase().slice(0,80)}`;if(seen.has(key))continue
     seen.add(key)
@@ -114,7 +122,17 @@ export function siteBelongsTo(name,website,homeHtml=''){
  return brand.some(w=>haystack.includes(w))||(initials.length>=3&&host.includes(initials))
 }
 
-export function assessOrganization({pages=[],people=[],website='',name=''}={}){
+// Where the site says the organization is. Street addresses on the site ("…, FL 33602")
+// that are all in another state mean a namesake or a head office somewhere else.
+const ADDRESS_STATE=/,\s*([A-Z]{2})\s+\d{5}\b/g
+export function siteStates(pages){
+ const states=new Set()
+ for(const {html} of pages)for(const line of pageText(html))for(const m of line.matchAll(ADDRESS_STATE))states.add(m[1])
+ return states
+}
+const stateOf=address=>String(address||'').match(/,\s*([A-Z]{2})\s+\d{5}/)?.[1]||''
+
+export function assessOrganization({pages=[],people=[],website='',name='',address=''}={}){
  const base={version:ASSESSMENT_VERSION,method:'rules',assessed_at:new Date().toISOString()}
  if(!pages.length){
   return {...base,buys_food:'unknown',confidence:'low',score_adjust:0,signals:[],headcount:null,locations:null,occasions:[],booker:null,
@@ -126,6 +144,8 @@ export function assessOrganization({pages=[],people=[],website='',name=''}={}){
    summary:`Google links ${name} to ${host}, which doesn't look like their own site, so it wasn't used as evidence. Find their real website or call.`}
  }
  const {found,headcount,locations}=scan(pages)
+ const ours=stateOf(address),theirs=siteStates(pages)
+ const elsewhere=ours&&theirs.size>0&&!theirs.has(ours)?[...theirs].sort():null
  // Keep at most two quotes per kind, strongest kinds first.
  const perKind=new Map()
  for(const f of found){const list=perKind.get(f.kind)||[];if(list.length<2)list.push(f);perKind.set(f.kind,list)}
@@ -138,6 +158,8 @@ export function assessOrganization({pages=[],people=[],website='',name=''}={}){
  const buys_food=against?'against':food||gatherings>=3?'strong':gatherings>=1?'some':'none_found'
  // Points added to the restaurant fit score (−20 to +16).
  let score_adjust={strong:10,some:4,none_found:pages.length>=3?-3:0,against:-12}[buys_food]
+ // A namesake or a head office elsewhere: show what the site says, but don't score it.
+ if(elsewhere&&buys_food!=='against')score_adjust=0
  if(kinds.has('closed'))score_adjust=-20
  if(headcount&&!['beds','rooms','guest rooms','families','members','congregants'].includes(headcount.what))score_adjust+=headcount.value>=100?4:headcount.value>=25?2:0
  if(locations&&locations.value>=3)score_adjust+=2
@@ -146,10 +168,11 @@ export function assessOrganization({pages=[],people=[],website='',name=''}={}){
  const top=people[0]
  const booker=top?{name:top.name,title:top.title,email:top.email||null,source:top.source}:null
  const evidence=positive.length+negative.length
- const confidence=evidence>=4&&pages.length>=2?'high':evidence>=2?'medium':'low'
- return {...base,buys_food,confidence,score_adjust,
+ const confidence=elsewhere?'low':evidence>=4&&pages.length>=2?'high':evidence>=2?'medium':'low'
+ return {...base,buys_food,confidence,score_adjust,...(elsewhere?{located_elsewhere:elsewhere}:{}),
   signals:signals.map(({kind,label,weight,quote,source,match})=>({kind,label,weight,match,quote,source})),
-  headcount,locations,occasions,booker,summary:summarize({buys_food,kinds,occasions,headcount,locations,booker,pages:pages.length})}
+  headcount,locations,occasions,booker,
+  summary:(elsewhere?`Their site lists addresses in ${elsewhere.join(', ')}, not ${ours}: it may be a namesake or a head office, so it isn't scored. Check before reaching out. `:'')+summarize({buys_food,kinds,occasions,headcount,locations,booker,pages:pages.length})}
 }
 
 function summarize({buys_food,kinds,occasions,headcount,locations,booker,pages}){
