@@ -1,7 +1,7 @@
 import {lookup as dnsLookup} from 'node:dns/promises'
 import {isIP} from 'node:net'
 import {PLACES_ORIGIN,PlacesError} from './google-places.mjs'
-import {assessOrganization} from './assessment.mjs'
+import {assessOrganization,OTHERS_PAGE} from './assessment.mjs'
 
 // Contact research for one prospect: website from Google, then a few pages of that
 // website, looking for who books food (office manager, events, practice manager...).
@@ -9,7 +9,7 @@ import {assessOrganization} from './assessment.mjs'
 
 export const CONTACT_FIELDS=['id','displayName','websiteUri','nationalPhoneNumber'].join(',')
 // Pages that list people (for contacts) and pages that show gatherings (for the assessment).
-const EVIDENCE_HINT=/events?|calendar|news|seminars?|trainings?|classes|careers|jobs|join|weddings|private-events|rentals?|venue|facilities|meeting|conference|community|ministries/i
+const EVIDENCE_HINT=/events?|calendar|seminars?|trainings?|classes|careers|jobs|join|weddings|private-events|rentals?|venue|facilities|meeting|conference|community|ministries/i
 const PAGE_HINT=/contact|about|team|staff|people|leadership|our-firm|attorneys|lawyers|providers|doctors|directory|management|administration|events|meetings|catering|private-dining|group-sales|faculty|office/i
 const MAX_BYTES=400_000
 
@@ -134,9 +134,9 @@ export async function researchProspect({placeId},{apiKey,fetch=globalThis.fetch,
    .map(m=>{try{return {href:new URL(decode(m[1]),base),text:m[2].replace(/<[^>]+>/g,' ')}}catch{return null}})
    .filter(l=>l&&l.href.hostname.replace(/^www\./,'')===domain&&l.href.pathname.replace(/\/$/,'')!==base.pathname.replace(/\/$/,''))
   const peopleLinks=links.filter(l=>PAGE_HINT.test(l.href.pathname)||PAGE_HINT.test(l.text))
-  const evidence=links.filter(l=>!peopleLinks.includes(l)&&(EVIDENCE_HINT.test(l.href.pathname)||EVIDENCE_HINT.test(l.text)))
+  const evidence=links.filter(l=>!peopleLinks.includes(l)&&!OTHERS_PAGE.test(l.href.pathname)&&(EVIDENCE_HINT.test(l.href.pathname)||EVIDENCE_HINT.test(l.text)))
   // Up to 4 people pages and 2 evidence pages (6 pages after the homepage).
-  const dedupe=list=>[...new Map(list.map(l=>[l.href.origin+l.href.pathname,l.href.href])).values()]
+  const dedupe=list=>[...new Map(list.map(l=>[l.href.origin+l.href.pathname.replace(/\/+$/,''),l.href.origin+l.href.pathname])).values()]
   const peoplePages=dedupe(peopleLinks).slice(0,4)
   const unique=[...peoplePages,...dedupe(evidence).filter(u=>!peoplePages.includes(u)).slice(0,2)]
   const more=await Promise.all(unique.map(u=>fetchPage(u,{fetch,lookup}).catch(()=>null)))
@@ -152,7 +152,7 @@ export async function researchProspect({placeId},{apiKey,fetch=globalThis.fetch,
   return {...p,email:listed?.email||null,guesses:listed?[]:candidateEmails(p.name,domain,pattern)}
  })
  return {website:home?.url||website,phone,domain,pages:pages.map(p=>p.url),emails:found.emails,phones:found.phones,people,pattern,
-  assessment:assessOrganization({pages,people,website}),
+  assessment:assessOrganization({pages,people,website,name:details.displayName?.text||''}),
   note:home?(people.length?'':'No named office manager or events contact on the site. Use the general email or call and ask who books food for meetings.'):'The website could not be read automatically.'}
 }
 

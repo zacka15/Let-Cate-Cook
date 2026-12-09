@@ -77,3 +77,38 @@ test('one sentence counts once per kind; at most two quotes per kind',()=>{
  assert.ok(a.signals.filter(s=>s.kind==='catering').length<=2)
  assert.ok(a.signals.filter(s=>s.kind==='staff_meals').length<=2)
 })
+
+// Regressions from the first live run (GReKo, Dec 9 2026).
+import {siteBelongsTo} from '../server/assessment.mjs'
+
+test('a Google listing that links to someone else\'s site is not used as evidence',()=>{
+ const html='<html><head><title>Capitol View Nashville | Live, Work, Play</title></head><body><p>Keke’s Breakfast Cafe celebrated its grand opening in Capitol View.</p></body></html>'
+ assert.equal(siteBelongsTo('HCA - Capitol View','https://capitolviewnashville.com/',html),false)
+ const a=assessOrganization({name:'HCA - Capitol View',website:'https://capitolviewnashville.com/',pages:[{url:'https://capitolviewnashville.com/',html}]})
+ assert.equal(a.buys_food,'unknown');assert.equal(a.site_mismatch,true);assert.equal(a.signals.length,0);assert.equal(a.score_adjust,0)
+ assert.match(a.summary,/doesn't look like their own site/)
+})
+
+test('own sites still match: name in the domain, the title, or as initials',()=>{
+ assert.ok(siteBelongsTo('Dark Horse CPAs','https://darkhorse.cpa/locations/nashville'))
+ assert.ok(siteBelongsTo('Exodus Family Practice','https://exodusfamilypracticeime.com/'))
+ assert.ok(siteBelongsTo('Tennessee State University Avon','https://www.tnstate.edu/','<title>Tennessee State University</title>'))
+ assert.ok(siteBelongsTo('Vanderbilt University Medical Center','https://www.vumc.org/'))
+ assert.ok(siteBelongsTo('Family Medical Center','https://anything.example/')) // only generic words: can't tell, so trust it
+})
+
+test('services they sell and client case studies are not their own gatherings',()=>{
+ const a=assessOrganization({name:'Dark Horse CPAs',website:'https://darkhorse.cpa/',pages:[
+  {url:'https://darkhorse.cpa/',html:'<p>Financial training and education for growing businesses.</p>'},
+  {url:'https://darkhorse.cpa/industries/hospitality',html:'<p>The owner-operator of a 48-room boutique hotel came to us for a year-end conference with lenders.</p>'},
+ ]})
+ assert.equal(a.signals.length,0)
+ assert.equal(a.headcount,null)
+ assert.equal(a.buys_food,'none_found')
+})
+
+test('customer reviews are not evidence',()=>{
+ const a=assessOrganization({name:'Exodus Family Practice',website:'https://exodusfamilypracticeime.com/',pages:[
+  {url:'https://exodusfamilypracticeime.com/',html:'<p>Did my immigration exam here and cant speak highly enough! The staff made the ceremony of paperwork painless.</p>'}]})
+ assert.equal(a.signals.length,0)
+})

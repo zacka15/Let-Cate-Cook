@@ -19,7 +19,7 @@ export const SIGNALS=[
  {kind:'staff_meals',label:'Feeds its own staff or volunteers',weight:3,occasion:'staff_appreciation',
   re:/\b(staff|employee|teacher|nurse|volunteer|team member|customer|client) appreciation\b|\bteam lunch(es)?\b|\bholiday (party|parties|luncheon)\b|\bpotluck\b|\bluncheons?\b/i},
  {kind:'training',label:'Runs trainings, seminars or classes',weight:2,occasion:'training',
-  re:/\b(seminars?|workshops?|trainings?|CLE|continuing education|CE credits?|webinars?|orientation|in-service|onboarding sessions?|lunch and learn|info(rmation(al)?)? sessions?)\b/},
+  re:/\b(seminars?|workshops?|(staff|employee|team|new[- ]hire|annual) trainings?|CLE|continuing education|CE credits?|webinars?|orientation|in-service|onboarding sessions?|lunch and learn|info(rmation(al)?)? sessions?)\b/},
  {kind:'meetings',label:'Holds meetings on site',weight:2,occasion:'meetings',
   re:/\b(board meetings?|staff meetings?|client meetings?|team meetings?|general meetings?|monthly meetings?|conference rooms?|boardroom|meeting (rooms?|space))\b/i},
  {kind:'events',label:'Runs events',weight:2,occasion:'events',
@@ -38,12 +38,11 @@ export const SIGNALS=[
 ]
 
 // Headcount: "45 employees", "team of 30", "over 1,200 students", "250-bed hospital".
-const PEOPLE_WORDS='employees|staff( members)?|team members|attorneys|lawyers|physicians|providers|doctors|dentists|clinicians|nurses|professionals|associates|agents|advisors|accountants|CPAs|engineers|students|faculty|members|families|congregants|volunteers|people|beds|rooms|guest rooms'
+const PEOPLE_WORDS='employees|staff( members)?|team members|attorneys|lawyers|physicians|providers|doctors|dentists|clinicians|nurses|professionals|associates|agents|advisors|accountants|CPAs|engineers|students|faculty|members|families|congregants|volunteers|people'
 const HEADCOUNT=[
  new RegExp(`\\b(?:over|more than|nearly|almost|about|approximately|some)?\\s*(\\d{1,3}(?:,\\d{3})+|\\d{2,6})\\s*\\+?\\s*(?:full[- ]time\\s+)?(${PEOPLE_WORDS})\\b`,'i'),
  new RegExp(`\\b(?:team|staff|family|group) of (?:over |more than )?(\\d{2,5})\\s*\\+?(?:\\s+(${PEOPLE_WORDS}))?`,'i'),
- /\b(\d{2,5})-(bed|room)\b/i,
-]
+ ]
 const LOCATIONS=/\b(\d{1,3}) (locations|offices|clinics|campuses|branches|practices|schools|centers|dealerships)\b/i
 
 const clip=s=>s.length>150?s.slice(0,147).trimEnd()+'…':s
@@ -51,12 +50,20 @@ const numberOf=s=>Number(String(s).replace(/,/g,''))
 
 // One line counts once per signal; menus and navigation (very short lines) are skipped
 // for the weaker signals so a nav link called "Events" doesn't count as running events.
+// Pages about other people's businesses: news, blogs, case studies, client industries, reviews.
+export const OTHERS_PAGE=/\/(news|blog|blogs|articles?|press|stories|case-stud(y|ies)|industries|clients|portfolio|testimonials?|reviews?|directory|tenants|listings?)(\/|$)/i
+// A customer review or testimonial ("I had my exam here and they were great!").
+const REVIEW_LINE=/\b(I|I'm|I've|my|me)\b.*\b(here|they|staff|recommend|experience|visit|thank)\b|★|⭐|\b\d(\.\d)? stars?\b/i
+
 function scan(pages){
  const found=[],seen=new Set()
  let headcount=null,locations=null
  for(const {url,html} of pages){
+  let path='/';try{path=new URL(url).pathname}catch{/* keep '/' */}
+  if(OTHERS_PAGE.test(path))continue
   for(const raw of pageText(html)){
    const line=raw.trim();if(line.length<6||line.length>600)continue
+   if(REVIEW_LINE.test(line))continue
    const words=line.split(' ').length
    for(const s of SIGNALS){
     if(words<4&&s.weight<3&&s.weight>0)continue
@@ -89,11 +96,34 @@ const OCCASION_LABEL={rep_lunch:'Rep lunches',staff_appreciation:'Staff and team
 //  none_found  pages read, nothing either way
 //  against     own kitchen, no outside food, or possibly closed
 //  unknown     the website could not be read
-export function assessOrganization({pages=[],people=[],website=''}={}){
+// Generic words that don't identify an organization.
+const GENERIC=new Set('the a an of and at in on for to by inc llc llp pllc pc co company group center centre clinic office offices practice family medical health care dental law firm associates partners services solutions nashville tennessee tn east west north south downtown location campus church school university hospital hotel cpas cpa accounting insurance realty bank motors auto'.split(' '))
+const words=s=>String(s||'').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^a-z0-9 ]/g,' ').split(/\s+/).filter(Boolean)
+
+// Is this website the organization's own? Google listings sometimes link to a building,
+// a parent company or a directory. The brand is the part of the name before " - ", "|" or ",".
+export function siteBelongsTo(name,website,homeHtml=''){
+ if(!name||!website)return true
+ const brand=words(String(name).split(/\s[-–|]\s|,/)[0]).filter(w=>w.length>=3&&!GENERIC.has(w))
+ if(!brand.length)return true
+ let host='';try{host=new URL(website).hostname.replace(/^www\./,'').toLowerCase()}catch{return true}
+ const title=(homeHtml.match(/<title[^>]*>([\s\S]*?)<\/title>/i)?.[1]||'')+' '+(homeHtml.match(/property=["']og:site_name["'][^>]*content=["']([^"']+)/i)?.[1]||'')
+ const haystack=host.replace(/[^a-z0-9]/g,'')+' '+words(title).join(' ')
+ // Initialisms count: "Tennessee State University" -> tsu.
+ const initials=words(name).filter(w=>!['the','of','and','at'].includes(w)).map(w=>w[0]).join('')
+ return brand.some(w=>haystack.includes(w))||(initials.length>=3&&host.includes(initials))
+}
+
+export function assessOrganization({pages=[],people=[],website='',name=''}={}){
  const base={version:ASSESSMENT_VERSION,method:'rules',assessed_at:new Date().toISOString()}
  if(!pages.length){
   return {...base,buys_food:'unknown',confidence:'low',score_adjust:0,signals:[],headcount:null,locations:null,occasions:[],booker:null,
    summary:website?'Their website could not be read, so there is no evidence either way.':'No website on Google, so there is no evidence either way.'}
+ }
+ if(name&&!siteBelongsTo(name,website,pages[0]?.html||'')){
+  let host=website;try{host=new URL(website).hostname.replace(/^www\./,'')}catch{/* keep */}
+  return {...base,buys_food:'unknown',confidence:'low',score_adjust:0,signals:[],headcount:null,locations:null,occasions:[],booker:null,site_mismatch:true,
+   summary:`Google links ${name} to ${host}, which doesn't look like their own site, so it wasn't used as evidence. Find their real website or call.`}
  }
  const {found,headcount,locations}=scan(pages)
  // Keep at most two quotes per kind, strongest kinds first.
