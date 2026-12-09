@@ -17,6 +17,16 @@ export type Research = {
   website: string; phone: string; domain: string; pages: string[]; emails: { email: string; source: string; role: boolean; onDomain: boolean }[]
   phones: string[]; people: Person[]; pattern: string | null; note: string; checked_at?: string
   verified?: Record<string, { status: string; safe: boolean; score?: number | null }>
+  assessment?: Assessment
+}
+export type Signal = { kind: string; label: string; weight: number; match: string; quote: string; source: string }
+export type Measure = { value: number; what: string; quote: string; source: string }
+// What the organization's own website shows (server/assessment.mjs). Restaurant-agnostic.
+export type Assessment = {
+  version: number; method: 'rules' | 'ai'; assessed_at: string
+  buys_food: 'strong' | 'some' | 'none_found' | 'against' | 'unknown'; confidence: 'high' | 'medium' | 'low'
+  score_adjust: number; signals: Signal[]; headcount: Measure | null; locations: Measure | null
+  occasions: string[]; booker: { name: string; title: string; email: string | null; source: string } | null; summary: string
 }
 export type NewRestaurant = Omit<Restaurant, 'id' | 'org_id' | 'created_at' | 'price_tier' | 'service_types' | 'cate_offer' | 'volume_band' | 'sending_mode'>
 export type NewProspect = Omit<Prospect, 'id' | 'status'>

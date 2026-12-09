@@ -61,3 +61,30 @@ test('organization names are not mistaken for people',()=>{
  const html='<p>Herzberg Law Firm, Owner</p><p>Maria Lopez</p><p>Office Administrator</p>'
  assert.deepEqual(extractContacts([{url:'https://x.example/',html}],'x.example').people.map(p=>p.name),['Maria Lopez'])
 })
+
+test('research also reads an events page and returns the website assessment',async()=>{
+ const home=`<nav><a href="/team">Team</a><a href="/events">Events</a><a href="/blog/post-1">Blog</a></nav><p>Our 30 employees serve Nashville.</p>`
+ const pages={'https://acme.example/':home,
+  'https://acme.example/team':'<p>Sam Reed</p><p>Office Manager</p>',
+  'https://acme.example/events':'<p>Our monthly lunch and learn for clients is catered by local restaurants.</p>'}
+ const urls=[]
+ const fetch=async url=>{
+  const u=String(url);urls.push(u)
+  if(u.startsWith('https://places.googleapis.com/'))return Response.json({id:'p2',websiteUri:'https://acme.example/'})
+  if(pages[u])return new Response(pages[u],{headers:{'content-type':'text/html'}})
+  throw new Error('unexpected '+u)
+ }
+ const r=await researchProspect({placeId:'ChIJfictional0002'},{apiKey:'k',fetch,lookup:publicDns,reserve:async()=>true})
+ assert.ok(urls.includes('https://acme.example/events'))
+ assert.ok(!urls.includes('https://acme.example/blog/post-1'))
+ assert.equal(r.assessment.buys_food,'strong')
+ assert.equal(r.assessment.booker.name,'Sam Reed')
+ assert.equal(r.assessment.headcount.value,30)
+})
+
+test('no website: assessment is unknown, not negative',async()=>{
+ const fetch=async()=>Response.json({id:'p3'})
+ const r=await researchProspect({placeId:'ChIJfictional0003'},{apiKey:'k',fetch,lookup:publicDns,reserve:async()=>true})
+ assert.equal(r.assessment.buys_food,'unknown')
+ assert.equal(r.assessment.score_adjust,0)
+})

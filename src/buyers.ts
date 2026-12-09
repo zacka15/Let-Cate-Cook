@@ -162,6 +162,15 @@ export function fitScore(r: Restaurant, p: Prospect): Fit {
   if (r.service_types.length) {
     if (r.service_types.some(s => b.serviceFit.includes(s))) { score += 4 } else { score -= 6; reasons.push('Usually orders a style of service this restaurant doesn’t offer.') }
   }
+  // Evidence from the organization's own website, once contacts have been researched.
+  const a = p.research?.assessment
+  if (a && a.buys_food !== 'unknown') {
+    score += a.score_adjust
+    const quote = a.signals.find(s => s.weight > 0)?.quote
+    reasons.unshift(a.buys_food === 'strong' || a.buys_food === 'some'
+      ? `Their website: ${a.summary}${quote ? ` (“${quote}”)` : ''}`
+      : `Their website: ${a.summary}`)
+  }
   return { score: Math.max(0, Math.min(100, Math.round(score))), reasons }
 }
 
@@ -186,7 +195,7 @@ export function prospectPlan(r: Restaurant, p: Prospect): ProspectPlan | null {
   const pitch = angle(profile, p.buyer_type || '', r.name)
   return {
     headline: `${b.label}, ${p.distance_miles} mi from ${r.name}`,
-    occasions: b.occasions, bookers: b.bookers, opener: pitch ? `${pitch} ${b.opener}` : b.opener, sample, timing: b.timing, offer,
+    occasions: evidenceOccasions(p).concat(b.occasions.filter(o => !evidenceOccasions(p).includes(o))), bookers: b.bookers, opener: pitch ? `${pitch} ${b.opener}` : b.opener, sample, timing: b.timing, offer,
     followUp: [
       'Day 0: intro email from the sending inbox, naming one specific occasion above.',
       sample.startsWith('Sample drop') ? 'Day 2–5: sample drop, then a same-day thank-you email with the ordering link.' : 'Day 3: invite to a tasting or offer for a specific upcoming event.',
@@ -194,4 +203,14 @@ export function prospectPlan(r: Restaurant, p: Prospect): ProspectPlan | null {
       'Day 30: check-in tied to the calendar (seasonal events, budgets).',
     ],
   }
+}
+
+const OCCASION_SEEN: Record<string, string> = {
+  rep_lunch: 'Rep lunches (seen on their site)', staff_appreciation: 'Staff and team meals (seen on their site)',
+  training: 'Trainings and seminars (seen on their site)', meetings: 'Meetings on site (seen on their site)',
+  events: 'Events (seen on their site)', preferred_vendor: 'Preferred-caterer list (seen on their site)',
+}
+function evidenceOccasions(p: Prospect): string[] {
+  const a = p.research?.assessment
+  return a && a.buys_food !== 'against' ? a.occasions.map(o => OCCASION_SEEN[o]).filter(Boolean) : []
 }

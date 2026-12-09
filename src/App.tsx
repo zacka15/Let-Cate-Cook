@@ -233,6 +233,7 @@ function ProspectPanel({ restaurant, prospect, reasons, onChanged }: { restauran
     <div>
       <h4>Why this prospect</h4>
       <ul>{reasons.map(x => <li key={x}>{x}</li>)}</ul>
+      <Evidence prospect={prospect} />
       <Contacts prospect={prospect} bookers={plan?.bookers ?? []} onChanged={onChanged} />
     </div>
     {plan ? <div>
@@ -246,6 +247,23 @@ function ProspectPanel({ restaurant, prospect, reasons, onChanged }: { restauran
       <ol>{plan.followUp.map(x => <li key={x}>{x}</li>)}</ol>
       <p className="hint">Based on what organizations of this type usually do. Nothing is sent from here.</p>
     </div> : <p className="muted">No plan yet for this kind of organization.</p>}
+  </div>
+}
+
+const BUYS_LABEL: Record<string, string> = { strong: 'Buys food for groups', some: 'Runs gatherings', none_found: 'No evidence found', against: 'Evidence against', unknown: 'Not assessed' }
+
+// Base assessment from their website (rules, no AI yet). Plain output; the UI is still to be designed.
+function Evidence({ prospect }: { prospect: Prospect }) {
+  const a = prospect.research?.assessment
+  if (!a) return null
+  return <div className="evidence">
+    <h4>What their website shows</h4>
+    <p><strong>{BUYS_LABEL[a.buys_food]}</strong> · {a.confidence} confidence · {a.score_adjust >= 0 ? '+' : ''}{a.score_adjust} to fit</p>
+    <p>{a.summary}</p>
+    {a.signals.length > 0 && <ul>{a.signals.map(s => <li key={s.kind + s.quote}>
+      {s.weight < 0 ? 'Against: ' : ''}{s.label}: “{s.quote}” <a className="small" href={s.source} target="_blank" rel="noreferrer">source</a>
+    </li>)}</ul>}
+    {a.headcount && <p className="small">Size: {a.headcount.value.toLocaleString()} {a.headcount.what} (“{a.headcount.quote}”)</p>}
   </div>
 }
 
