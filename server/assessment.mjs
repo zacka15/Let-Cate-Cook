@@ -1,0 +1,140 @@
+// Base assessment of one organization from its own website, without AI.
+// Reads the pages research already fetched and records evidence: does this organization
+// buy food for groups, how big is it, what occasions does it run, and is anything against it.
+// The output shape is the one an AI assessment will fill later (method: 'rules' → 'ai').
+// It describes the organization only; restaurant fit is applied in src/buyers.ts, so one
+// assessment can be reused for every restaurant in the city.
+
+import {pageText} from './research.mjs'
+
+export const ASSESSMENT_VERSION=1
+
+// Each signal: what it means for catering, and the phrases that show it.
+// `weight` is the evidence strength for "this organization buys food for groups".
+export const SIGNALS=[
+ {kind:'catering',label:'Mentions catering or meals for groups',weight:3,occasion:null,
+  re:/\b(catered|catering(?! (menu|services?|department|team|manager))|boxed lunch(es)?|lunch (is|will be) (provided|served)|breakfast (is|will be) (provided|served)|meals? (is|are|will be) provided|light refreshments|refreshments (will be|are) (served|provided)|food (will be|is) provided)\b/i},
+ {kind:'rep_lunch',label:'Hosts drug or vendor rep lunches',weight:3,occasion:'rep_lunch',
+  re:/\b(pharmaceutical|drug|vendor|industry|device) reps?\b|\brep lunch(es)?\b|\blunch[- ]and[- ]learns?\b/i},
+ {kind:'staff_meals',label:'Feeds its own staff or volunteers',weight:3,occasion:'staff_appreciation',
+  re:/\b(staff|employee|teacher|nurse|volunteer|team member|customer|client) appreciation\b|\bteam lunch(es)?\b|\bholiday (party|parties|luncheon)\b|\bpotluck\b|\bluncheons?\b/i},
+ {kind:'training',label:'Runs trainings, seminars or classes',weight:2,occasion:'training',
+  re:/\b(seminars?|workshops?|trainings?|CLE|continuing education|CE credits?|webinars?|orientation|in-service|onboarding sessions?|lunch and learn|info(rmation(al)?)? sessions?)\b/},
+ {kind:'meetings',label:'Holds meetings on site',weight:2,occasion:'meetings',
+  re:/\b(board meetings?|staff meetings?|client meetings?|team meetings?|general meetings?|monthly meetings?|conference rooms?|boardroom|meeting (rooms?|space))\b/i},
+ {kind:'events',label:'Runs events',weight:2,occasion:'events',
+  re:/\b(galas?|fundraisers?|open houses?|banquets?|receptions?|conferences?|retreats?|graduations?|ceremon(y|ies)|celebrations?|grand opening|awards? (night|dinner|ceremony)|tournaments?|homecoming|commencement|upcoming events|events calendar|annual (dinner|meeting|event|party))\b/i},
+ {kind:'vendor_list',label:'Uses approved or preferred caterers',weight:3,occasion:'preferred_vendor',
+  re:/\b(preferred|approved|recommended) (vendors?|caterers?|catering partners?)\b|\boutside (caterers?|catering) (is |are )?(welcome|allowed|permitted)\b|\bbring (in )?your own caterer\b/i},
+ {kind:'growth',label:'Growing or hiring',weight:1,occasion:null,
+  re:/\b(we('| a)re hiring|now hiring|join our team|open positions|careers at|new (office|location|clinic|campus)|now open|expanding)\b/i},
+ // Against: food already handled, or not a live business.
+ {kind:'onsite_food',label:'Has its own kitchen or exclusive caterer',weight:-3,occasion:null,
+  re:/\b(in-house (catering|chef|kitchen)|executive chef|exclusive caterer|on-?site (cafeteria|caf[eé]|kitchen|dining)|our (chef|culinary team|catering team)|dining hall|food service (department|team)|full-service kitchen)\b/i},
+ {kind:'no_outside_food',label:'Does not allow outside food',weight:-4,occasion:null,
+  re:/\bno outside (food|catering|caterers)\b|\boutside (food|catering|caterers) (is |are )?not (permitted|allowed)\b/i},
+ {kind:'closed',label:'May be closed or moved',weight:-6,occasion:null,
+  re:/\b(permanently closed|we have closed|has closed|closing our doors|this office has moved|we('| ha)ve moved to)\b/i},
+]
+
+// Headcount: "45 employees", "team of 30", "over 1,200 students", "250-bed hospital".
+const PEOPLE_WORDS='employees|staff( members)?|team members|attorneys|lawyers|physicians|providers|doctors|dentists|clinicians|nurses|professionals|associates|agents|advisors|accountants|CPAs|engineers|students|faculty|members|families|congregants|volunteers|people|beds|rooms|guest rooms'
+const HEADCOUNT=[
+ new RegExp(`\\b(?:over|more than|nearly|almost|about|approximately|some)?\\s*(\\d{1,3}(?:,\\d{3})+|\\d{2,6})\\s*\\+?\\s*(?:full[- ]time\\s+)?(${PEOPLE_WORDS})\\b`,'i'),
+ new RegExp(`\\b(?:team|staff|family|group) of (?:over |more than )?(\\d{2,5})\\s*\\+?(?:\\s+(${PEOPLE_WORDS}))?`,'i'),
+ /\b(\d{2,5})-(bed|room)\b/i,
+]
+const LOCATIONS=/\b(\d{1,3}) (locations|offices|clinics|campuses|branches|practices|schools|centers|dealerships)\b/i
+
+const clip=s=>s.length>150?s.slice(0,147).trimEnd()+'…':s
+const numberOf=s=>Number(String(s).replace(/,/g,''))
+
+// One line counts once per signal; menus and navigation (very short lines) are skipped
+// for the weaker signals so a nav link called "Events" doesn't count as running events.
+function scan(pages){
+ const found=[],seen=new Set()
+ let headcount=null,locations=null
+ for(const {url,html} of pages){
+  for(const raw of pageText(html)){
+   const line=raw.trim();if(line.length<6||line.length>600)continue
+   const words=line.split(' ').length
+   for(const s of SIGNALS){
+    if(words<4&&s.weight<3&&s.weight>0)continue
+    const m=line.match(s.re);if(!m)continue
+    const key=`${s.kind}|${line.toLowerCase().slice(0,80)}`;if(seen.has(key))continue
+    seen.add(key)
+    found.push({kind:s.kind,label:s.label,weight:s.weight,occasion:s.occasion,match:m[0],quote:clip(line),source:url})
+   }
+   for(const re of HEADCOUNT){
+    const m=line.match(re);if(!m)continue
+    const value=numberOf(m[1]),what=(m[2]||'people').toLowerCase()
+    if(!Number.isFinite(value)||value<5||value>200000)continue
+    // A year ("since 1998, families...") is not a headcount.
+    if(/^(19|20)\d\d$/.test(m[1]))continue
+    if(!headcount||value>headcount.value)headcount={value,what,quote:clip(line),source:url}
+    break
+   }
+   const loc=line.match(LOCATIONS)
+   if(loc){const n=Number(loc[1]);if(n>=2&&n<=500&&(!locations||n>locations.value))locations={value:n,what:loc[2].toLowerCase(),quote:clip(line),source:url}}
+  }
+ }
+ return {found,headcount,locations}
+}
+
+const OCCASION_LABEL={rep_lunch:'Rep lunches',staff_appreciation:'Staff and team meals',training:'Trainings and seminars',meetings:'Meetings',events:'Events',preferred_vendor:'Preferred-caterer list'}
+
+// Evidence that this organization buys food for groups:
+//  strong      catering, rep lunches, staff meals or a caterer list found, or several kinds of gatherings
+//  some        gatherings (events, meetings, trainings) found, but no food mentioned
+//  none_found  pages read, nothing either way
+//  against     own kitchen, no outside food, or possibly closed
+//  unknown     the website could not be read
+export function assessOrganization({pages=[],people=[],website=''}={}){
+ const base={version:ASSESSMENT_VERSION,method:'rules',assessed_at:new Date().toISOString()}
+ if(!pages.length){
+  return {...base,buys_food:'unknown',confidence:'low',score_adjust:0,signals:[],headcount:null,locations:null,occasions:[],booker:null,
+   summary:website?'Their website could not be read, so there is no evidence either way.':'No website on Google, so there is no evidence either way.'}
+ }
+ const {found,headcount,locations}=scan(pages)
+ // Keep at most two quotes per kind, strongest kinds first.
+ const perKind=new Map()
+ for(const f of found){const list=perKind.get(f.kind)||[];if(list.length<2)list.push(f);perKind.set(f.kind,list)}
+ const signals=[...perKind.values()].flat().sort((a,b)=>Math.abs(b.weight)-Math.abs(a.weight))
+ const kinds=new Set(signals.map(s=>s.kind))
+ const positive=signals.filter(s=>s.weight>0),negative=signals.filter(s=>s.weight<0)
+ const food=['catering','rep_lunch','staff_meals','vendor_list'].some(k=>kinds.has(k))
+ const gatherings=['training','meetings','events'].filter(k=>kinds.has(k)).length
+ const against=kinds.has('closed')||kinds.has('no_outside_food')||(kinds.has('onsite_food')&&!food)
+ const buys_food=against?'against':food||gatherings>=3?'strong':gatherings>=1?'some':'none_found'
+ // Points added to the restaurant fit score (−20 to +16).
+ let score_adjust={strong:10,some:4,none_found:pages.length>=3?-3:0,against:-12}[buys_food]
+ if(kinds.has('closed'))score_adjust=-20
+ if(headcount&&!['beds','rooms','guest rooms','families','members','congregants'].includes(headcount.what))score_adjust+=headcount.value>=100?4:headcount.value>=25?2:0
+ if(locations&&locations.value>=3)score_adjust+=2
+ const occasions=[...new Set(positive.map(s=>s.occasion).filter(Boolean))]
+ // Booker: the best-ranked named person research found (research sorts by booking title).
+ const top=people[0]
+ const booker=top?{name:top.name,title:top.title,email:top.email||null,source:top.source}:null
+ const evidence=positive.length+negative.length
+ const confidence=evidence>=4&&pages.length>=2?'high':evidence>=2?'medium':'low'
+ return {...base,buys_food,confidence,score_adjust,
+  signals:signals.map(({kind,label,weight,quote,source,match})=>({kind,label,weight,match,quote,source})),
+  headcount,locations,occasions,booker,summary:summarize({buys_food,kinds,occasions,headcount,locations,booker,pages:pages.length})}
+}
+
+function summarize({buys_food,kinds,occasions,headcount,locations,booker,pages}){
+ const parts=[]
+ const lead={
+  strong:kinds.has('vendor_list')?'Works with outside caterers.':kinds.has('rep_lunch')?'Hosts rep lunches.':kinds.has('catering')||kinds.has('staff_meals')?'Already buys food for groups.':'Runs regular trainings, meetings and events.',
+  some:'Runs gatherings, but the site doesn’t mention food.',
+  none_found:`Nothing on ${pages} page${pages===1?'':'s'} of their site about meetings, events or food.`,
+  against:kinds.has('closed')?'The site suggests they may be closed or have moved.':kinds.has('no_outside_food')?'Their site says outside food isn’t allowed.':'They appear to handle food in-house.',
+ }[buys_food]
+ parts.push(lead)
+ const occ=occasions.filter(o=>o!=='preferred_vendor').map(o=>OCCASION_LABEL[o].toLowerCase())
+ if(occ.length&&buys_food!=='against')parts.push(`Occasions seen: ${occ.join(', ')}.`)
+ if(headcount)parts.push(`About ${headcount.value.toLocaleString('en-US')} ${headcount.what}.`)
+ if(locations)parts.push(`${locations.value} ${locations.what}.`)
+ if(booker)parts.push(`Likely booker: ${booker.name}, ${booker.title}.`)
+ return parts.join(' ')
+}

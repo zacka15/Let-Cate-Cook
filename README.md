@@ -17,6 +17,7 @@ Sales automation beta for Cate: one city manager running catering sales for 20+ 
 - Find organizations within 10, 20 or 30 miles: offices, medical, schools and community, venues and partners. Results are saved as prospects with distance and segment.
 - A first strategy per restaurant: sample drops (up to 4 a month), repeat buyers to work, and big relationships.
 - Prospect status from New to Won or Not a fit.
+- A website assessment for each researched prospect (rules, no AI yet; `server/assessment.mjs`): research reads up to 4 team/contact pages and 2 events/careers pages, then records evidence that the organization buys food for groups (catering, rep lunches, staff meals, trainings, meetings, events, preferred-caterer lists), evidence against (own kitchen, no outside food, possibly closed), headcount, number of locations and the likely booker, each with the quote and page it came from. The assessment describes the organization only, so it can be reused for every restaurant; `fitScore` in `src/buyers.ts` adds its points (−20 to +16) and shows the evidence first in the reasons. The same output shape is meant for an AI assessment later (`method: 'ai'`).
 - A hard monthly cap keeps Google Places inside the free tier (see `docs/google-places-setup.md`).
 
 Nothing in this beta sends email or texts. Real outreach needs Zack's and Ben's approval first.
