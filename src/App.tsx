@@ -4,7 +4,7 @@ import { configured, supabase } from './supabase'
 import { betaCode, lookupRestaurant, placesUsage, researchProspect, searchTerritory, verifyEmail, type Usage } from './places'
 import { clearPreview, store, type Prospect, type Research, type Restaurant } from './store'
 import { buildStrategy } from './strategy'
-import { BUYERS, fitScore, prospectPlan } from './buyers'
+import { BUYERS, fitScore, prospectBrief, prospectPlan } from './buyers'
 import { SAMPLE_RESTAURANT, sampleProspects } from './fixtures'
 
 const TIERS: Record<string, string> = { under_20: 'Under $20', '20_to_45': '$20–45', over_45: 'Over $45' }
@@ -227,51 +227,31 @@ function RestaurantDetail({ restaurant: r, onChanged }: { restaurant: Restaurant
   </>
 }
 
-function ProspectPanel({ restaurant, prospect, reasons, onChanged }: { restaurant: Restaurant; prospect: Prospect; reasons: string[]; onChanged: () => void }) {
-  const plan = prospectPlan(restaurant, prospect)
-  return <div className="plan">
-    <div>
-      <h4>Why this prospect</h4>
-      <ul>{reasons.map(x => <li key={x}>{x}</li>)}</ul>
-      <Evidence prospect={prospect} />
-      <Contacts prospect={prospect} bookers={plan?.bookers ?? []} onChanged={onChanged} />
-    </div>
-    {plan ? <div>
-      <h4>Best-guess plan</h4>
-      <p><strong>{plan.offer}</strong></p>
-      <p><strong>Likely occasions:</strong> {plan.occasions.join('; ')}.</p>
-      <p><strong>Opening move:</strong> {plan.opener}</p>
-      <p><strong>Sample:</strong> {plan.sample}</p>
-      <p><strong>Timing:</strong> {plan.timing}</p>
-      <h4>Sequence</h4>
-      <ol>{plan.followUp.map(x => <li key={x}>{x}</li>)}</ol>
-      <p className="hint">Based on what organizations of this type usually do. Nothing is sent from here.</p>
-    </div> : <p className="muted">No plan yet for this kind of organization.</p>}
-  </div>
-}
-
-const BUYS_LABEL: Record<string, string> = { strong: 'Buys food for groups', some: 'Runs gatherings', none_found: 'No evidence found', against: 'Evidence against', unknown: 'Not assessed' }
-
-// Base assessment from their website (rules, no AI yet). Plain output; the UI is still to be designed.
-function Evidence({ prospect }: { prospect: Prospect }) {
+function ProspectPanel({ restaurant, prospect, onChanged }: { restaurant: Restaurant; prospect: Prospect; reasons?: string[]; onChanged: () => void }) {
+  const brief = prospectBrief(restaurant, prospect), plan = prospectPlan(restaurant, prospect)
+  if (!brief || !plan) return <p className="muted">No plan yet for this kind of organization.</p>
   const a = prospect.research?.assessment
-  if (!a) return null
-  return <div className="evidence">
-    <h4>What their website shows</h4>
-    <p><strong>{BUYS_LABEL[a.buys_food]}</strong> · {a.confidence} confidence · {a.score_adjust >= 0 ? '+' : ''}{a.score_adjust} to fit</p>
-    <p>{a.summary}</p>
-    {a.signals.length > 0 && <ul>{a.signals.map(s => <li key={s.kind + s.quote}>
-      {s.weight < 0 ? 'Against: ' : ''}{s.label}: “{s.quote}” <a className="small" href={s.source} target="_blank" rel="noreferrer">source</a>
-    </li>)}</ul>}
-    {a.headcount && <p className="small">Size: {a.headcount.value.toLocaleString()} {a.headcount.what} (“{a.headcount.quote}”)</p>}
+  return <div className="brief">
+    <p className="brief-offer"><strong>{brief.offer}</strong> · aim for {brief.goal}</p>
+    <ul className="brief-why">{brief.reasons.map(x => <li key={x}>{x}</li>)}</ul>
+    <p className="brief-facts">{brief.facts.map(f => <span key={f} className="tag">{f}</span>)}{brief.warnings.map(w => <span key={w} className="tag warn">{w}</span>)}</p>
+    <p><strong>Next:</strong> {brief.move}</p>
+    <Contacts prospect={prospect} askFor={brief.askFor} onChanged={onChanged} />
+    <details className="more"><summary>More</summary>
+      {a && a.signals.length > 0 && <><h4>From their website</h4>
+        <ul>{a.signals.map(s => <li key={s.kind + s.quote}>{s.weight < 0 ? 'Against: ' : ''}“{s.quote}” <a className="small" href={s.source} target="_blank" rel="noreferrer">source</a></li>)}</ul></>}
+      <h4>Occasions</h4><p>{plan.occasions.join('; ')}.</p>
+      <h4>Opening</h4><p>{plan.opener}</p>
+      <h4>Timing</h4><p>{plan.timing}</p>
+    </details>
   </div>
 }
 
 const VERIFY_LABEL: Record<string, string> = { safe: 'Verified', invalid: 'Invalid', disabled: 'Disabled', disposable: 'Disposable', inbox_full: 'Inbox full', catch_all: 'Catch-all (unconfirmed)', role_account: 'Shared inbox', spamtrap: 'Spam trap: do not use', unknown: 'Unknown', pending: 'Still checking' }
 
-function Contacts({ prospect: p, bookers, onChanged }: { prospect: Prospect; bookers: string[]; onChanged: () => void }) {
+function Contacts({ prospect: p, askFor, onChanged }: { prospect: Prospect; askFor: string[]; onChanged: () => void }) {
   const [busy, setBusy] = useState(''); const [error, setError] = useState('')
-  const r = p.research
+  const r = p.research, sample = p.google_place_id.startsWith('SAMPLE_')
   async function save(research: Research, safeFound = false) {
     const status = ['new', 'researching'].includes(p.status) && (safeFound || research.people.length) ? 'contact_found' : p.status === 'new' ? 'researching' : p.status
     await store.updateProspect(p.id, { research, status }); onChanged()
@@ -288,27 +268,20 @@ function Contacts({ prospect: p, bookers, onChanged }: { prospect: Prospect; boo
     catch (e) { setError(e instanceof Error ? e.message : 'Verification failed') } finally { setBusy('') }
   }
   const badge = (email: string) => { const v = r?.verified?.[email]; return v ? <span className={`fit ${v.safe ? 'fit-high' : v.status === 'catch_all' || v.status === 'pending' ? 'fit-mid' : 'fit-low'}`}>{VERIFY_LABEL[v.status] ?? v.status}</span> : <button className="chip small" disabled={!!busy} onClick={() => verify(email)}>{busy === email ? 'Checking…' : 'Verify'}</button> }
-  return <>
-    <h4>Who to reach</h4>
-    {!r && <>
-      <p className="hint">Usually: {bookers.join(', ')}.</p>
-      <button disabled={!!busy || p.google_place_id.startsWith('SAMPLE_')} onClick={find}>{busy === 'find' ? 'Reading their website…' : 'Find contacts'}</button>
-      <p className="hint">Gets their website from Google (1 lookup), reads their team and contact pages, and lists who books.</p>
-    </>}
-    {r && <div className="contacts">
-      {r.website && <p><a href={r.website} target="_blank" rel="noreferrer">{r.domain || r.website}</a>{r.phone ? ` · ${r.phone}` : ''}</p>}
-      {r.people.length > 0 && <ul className="people">{r.people.map(person => <li key={person.name}>
-        <strong>{person.name}</strong>, {person.title} <a className="small" href={person.source} target="_blank" rel="noreferrer">source</a>
-        {person.email && <div>{person.email} {badge(person.email)}</div>}
-        {!person.email && person.guesses.length > 0 && <div className="small">Likely email (guessed{r.pattern ? ` from the ${r.pattern} format on their site` : ''}):
-          {person.guesses.map(g => <div key={g}>{g} {badge(g)}</div>)}</div>}
-      </li>)}</ul>}
-      {r.emails.filter(e => e.onDomain || r.emails.length < 4).length > 0 && <><p className="small"><strong>Emails on their site</strong></p>
-        <ul>{r.emails.filter(e => e.onDomain || r.emails.length < 4).slice(0, 6).map(e => <li key={e.email}>{e.email}{e.role ? ' (shared inbox)' : ''} {badge(e.email)}</li>)}</ul></>}
-      {r.phones.length > 0 && <p className="small"><strong>Phone:</strong> {r.phones.slice(0, 3).join(' · ')}</p>}
-      {r.note && <p className="hint">{r.note}</p>}
-      <p className="hint">Checked {r.checked_at ? new Date(r.checked_at).toLocaleDateString() : ''} from {r.pages.length} page{r.pages.length === 1 ? '' : 's'}. <button className="link" disabled={!!busy} onClick={find}>Check again</button></p>
-    </div>}
+  if (!r) return <p className="brief-who"><strong>Contact:</strong> ask for the {askFor.join(' or ')}.{' '}
+    <button className="chip small" disabled={!!busy || sample} onClick={find}>{busy === 'find' ? 'Reading their website…' : 'Find contacts'}</button>
+    {error && <span className="error" role="alert"> {error}</span>}</p>
+  const top = r.people[0], email = top?.email || top?.guesses[0] || r.emails.find(e => e.onDomain && !e.role)?.email || r.emails[0]?.email
+  const others = r.people.slice(1), moreEmails = r.emails.filter(e => e.email !== email && (e.onDomain || r.emails.length < 4)).slice(0, 5)
+  return <div className="brief-who">
+    <p><strong>Contact:</strong> {top ? <>{top.name}, {top.title}</> : <>ask for the {askFor.join(' or ')}</>}
+      {email && <> · {email}{top && !top.email && email === top.guesses[0] ? ' (guessed)' : ''} {badge(email)}</>}
+      {!email && r.phones[0] && <> · {r.phones[0]}</>}</p>
+    {(others.length > 0 || moreEmails.length > 0 || r.phones.length > 0) && <details className="more"><summary>{others.length + moreEmails.length} more contacts</summary>
+      <ul>{others.map(o => <li key={o.name}>{o.name}, {o.title}{o.email ? <> · {o.email} {badge(o.email)}</> : o.guesses[0] ? <> · {o.guesses[0]} (guessed) {badge(o.guesses[0])}</> : null}</li>)}
+        {moreEmails.map(e => <li key={e.email}>{e.email}{e.role ? ' (shared inbox)' : ''} {badge(e.email)}</li>)}
+        {r.phones.length > 0 && <li>{r.phones.slice(0, 3).join(' · ')}</li>}</ul></details>}
+    <p className="hint">{r.website && <><a href={r.website} target="_blank" rel="noreferrer">{r.domain || 'website'}</a> · </>}checked {r.checked_at ? new Date(r.checked_at).toLocaleDateString() : ''}{!sample && <> · <button className="link" disabled={!!busy} onClick={find}>{busy === 'find' ? 'Reading…' : 'check again'}</button></>}</p>
     {error && <p className="error" role="alert">{error}</p>}
-  </>
+  </div>
 }

@@ -214,3 +214,30 @@ function evidenceOccasions(p: Prospect): string[] {
   const a = p.research?.assessment
   return a && a.buys_food !== 'against' ? a.occasions.map(o => OCCASION_SEEN[o]).filter(Boolean) : []
 }
+
+// The short version of one prospect: what to aim for, the few reasons that matter,
+// and the next move. Everything longer stays in prospectPlan for the "More" section.
+export type Brief = { offer: string; goal: string; reasons: string[]; facts: string[]; warnings: string[]; move: string; askFor: string[] }
+export function prospectBrief(r: Restaurant, p: Prospect): Brief | null {
+  const b = BUYERS[p.buyer_type || '']; if (!b) return null
+  const profile = restaurantProfile(r)
+  const large = ['university', 'hospital', 'event_venue', 'hotel'].includes(p.buyer_type || '') && b.size === 'large'
+  const [offer, goal] = large ? ['Big relationship', 'preferred-vendor status'] : b.cateringScore >= 30 ? ['Repeat buyer', 'a standing weekly or monthly order'] : ['Occasional buyer', 'their next event']
+  const a = p.research?.assessment
+  const reasons: string[] = []
+  if (a && a.buys_food !== 'unknown') reasons.push(a.summary.split(/(?<=\.)\s/)[0])
+  else if (a?.site_mismatch || a?.located_elsewhere) reasons.push(a.summary.split(/(?<=\.)\s/)[0])
+  reasons.push(angle(profile, p.buyer_type || '', r.name) ?? b.why)
+  const facts = [`${p.distance_miles} mi`, b.label]
+  if (b.size === 'large') facts.push('Large')
+  const warnings: string[] = []
+  if (r.price_tier) { if (b.tierFit.includes(r.price_tier as 'under_20')) facts.push(`Fits ${TIER_LABEL[r.price_tier]}`); else warnings.push(`Usually spends outside ${TIER_LABEL[r.price_tier]}`) }
+  if (r.service_types.length && !r.service_types.some(s => b.serviceFit.includes(s))) warnings.push('Wants a service you don’t offer')
+  if (a?.buys_food === 'against') warnings.push('Website evidence against')
+  const near = p.distance_miles <= (r.service_types.includes('full_service') ? 20 : 10)
+  const move = profile.style === 'upscale' && near ? `Invite the booker to a tasting at ${r.name}.`
+    : near && b.size !== 'large' ? `Sample drop: lunch for the ${p.name} team.`
+    : near ? 'Sample drop for one department or team, to meet the person who books.'
+    : 'Too far for routine samples: offer a tasting or a quote for one event.'
+  return { offer, goal, reasons: reasons.slice(0, 2), facts, warnings, move, askFor: b.bookers.slice(0, 2) }
+}
