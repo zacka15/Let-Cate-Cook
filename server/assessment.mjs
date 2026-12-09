@@ -125,9 +125,16 @@ export function siteBelongsTo(name,website,homeHtml=''){
 // Where the site says the organization is. Street addresses on the site ("…, FL 33602")
 // that are all in another state mean a namesake or a head office somewhere else.
 const ADDRESS_STATE=/,\s*([A-Z]{2})\s+\d{5}\b/g
-export function siteStates(pages){
- const states=new Set()
- for(const {html} of pages)for(const line of pageText(html))for(const m of line.matchAll(ADDRESS_STATE))states.add(m[1])
+const STATE_NAMES={AL:'Alabama',AK:'Alaska',AZ:'Arizona',AR:'Arkansas',CA:'California',CO:'Colorado',CT:'Connecticut',DE:'Delaware',FL:'Florida',GA:'Georgia',HI:'Hawaii',ID:'Idaho',IL:'Illinois',IN:'Indiana',IA:'Iowa',KS:'Kansas',KY:'Kentucky',LA:'Louisiana',ME:'Maine',MD:'Maryland',MA:'Massachusetts',MI:'Michigan',MN:'Minnesota',MS:'Mississippi',MO:'Missouri',MT:'Montana',NE:'Nebraska',NV:'Nevada',NH:'New Hampshire',NJ:'New Jersey',NM:'New Mexico',NY:'New York',NC:'North Carolina',ND:'North Dakota',OH:'Ohio',OK:'Oklahoma',OR:'Oregon',PA:'Pennsylvania',RI:'Rhode Island',SC:'South Carolina',SD:'South Dakota',TN:'Tennessee',TX:'Texas',UT:'Utah',VT:'Vermont',VA:'Virginia',WA:'Washington',WV:'West Virginia',WI:'Wisconsin',WY:'Wyoming'}
+// States the site places itself in: street addresses ("…, FL 33602"), or a state named
+// at least twice ("Florida probate attorneys"). Our own state named once counts as ours.
+export function siteStates(pages,ours=''){
+ const states=new Set(),named=new Map()
+ for(const {html} of pages)for(const line of pageText(html)){
+  for(const m of line.matchAll(ADDRESS_STATE))if(STATE_NAMES[m[1]])states.add(m[1])
+  for(const [code,full] of Object.entries(STATE_NAMES))if(new RegExp(`\\b${full}\\b`).test(line))named.set(code,(named.get(code)||0)+1)
+ }
+ for(const [code,n] of named)if(n>=2||code===ours)states.add(code)
  return states
 }
 const stateOf=address=>String(address||'').match(/,\s*([A-Z]{2})\s+\d{5}/)?.[1]||''
@@ -144,7 +151,7 @@ export function assessOrganization({pages=[],people=[],website='',name='',addres
    summary:`Google links ${name} to ${host}, which doesn't look like their own site, so it wasn't used as evidence. Find their real website or call.`}
  }
  const {found,headcount,locations}=scan(pages)
- const ours=stateOf(address),theirs=siteStates(pages)
+ const ours=stateOf(address),theirs=siteStates(pages,ours)
  const elsewhere=ours&&theirs.size>0&&!theirs.has(ours)?[...theirs].sort():null
  // Keep at most two quotes per kind, strongest kinds first.
  const perKind=new Map()

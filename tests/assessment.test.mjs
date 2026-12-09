@@ -128,3 +128,13 @@ test('press-release headlines and form labels are not events or meetings',()=>{
   {url:'https://www.thekrogerco.com/ir-feed-item/q3-call/',html:'<p>Join our annual meeting and holiday party for investors.</p>'}]})
  assert.equal(a.signals.length,0)
 })
+
+test('a namesake that names another state (no street address) is flagged too',()=>{
+ const page=html=>({url:'https://www.hoganlegal.com/',html})
+ const a=assessOrganization({name:'Hogan & Hogan',address:'2100 West End Ave, Nashville, TN 37203, USA',website:'https://www.hoganlegal.com/',
+  pages:[page('<h1>Florida Probate Attorneys</h1><p>We help families across Florida with wills and trusts.</p>')]})
+ assert.deepEqual(a.located_elsewhere,['FL']);assert.equal(a.score_adjust,0)
+ const b=assessOrganization({name:'Acme',address:'1 Main St, Nashville, TN 37203, USA',website:'https://acme.example/',
+  pages:[page('<p>We serve clients in Tennessee and Florida. Florida office opening soon in Florida.</p>')]})
+ assert.equal(b.located_elsewhere,undefined) // names our state too
+})
