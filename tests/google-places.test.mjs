@@ -138,3 +138,16 @@ test('territory search: one strict Text Search per buyer type over the radius bo
  await assert.rejects(searchTerritory({center,radiusMiles:31},{apiKey:'k',fetch,reserve:async()=>true}),/at most 30/)
  await assert.rejects(searchTerritory({center,radiusMiles:5,buyerTypes:['pizza']},{apiKey:'k',fetch,reserve:async()=>true}),/Unknown buyer/)
 })
+
+test('find a restaurant by name: Text Search Pro fields only, five matches, Nashville bias',async()=>{
+ const {findRestaurants,FIND_FIELDS}=await import('../server/google-places.mjs')
+ const calls=[],skus=[]
+ const fetch=async(url,init)=>{calls.push({url,init});return Response.json({places:[{id:'ChIJK7AT1qZpZIgRqwAtqA8t0kg',displayName:{text:'Salento Italia - Nashville'},formattedAddress:'329 Donelson Pike #303, Nashville, TN 37214, USA',primaryType:'italian_restaurant'},{id:'bad id!'}]})}
+ const r=await findRestaurants('Salento Italia',{apiKey:'k',fetch,reserve:async sku=>{skus.push(sku);return true}})
+ assert.deepEqual(r.matches.map(m=>m.name),['Salento Italia - Nashville'])
+ assert.deepEqual(skus,['text_pro'])
+ assert.equal(calls[0].init.headers['X-Goog-FieldMask'],FIND_FIELDS)
+ assert.ok(!/websiteUri|nationalPhoneNumber|priceLevel/.test(FIND_FIELDS))
+ assert.equal(JSON.parse(calls[0].init.body).pageSize,5)
+ await assert.rejects(findRestaurants('x',{apiKey:'k',fetch,reserve:async()=>true}),/two characters/)
+})

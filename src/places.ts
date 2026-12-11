@@ -42,6 +42,8 @@ async function call<T>(body: unknown): Promise<T> {
   return result as T
 }
 
+export type PlaceMatch = { placeId: string; name: string; address: string; primaryType: string }
+export const findRestaurants = (query: string) => call<{ matches: PlaceMatch[] }>({ action: 'find', query })
 export const lookupRestaurant = (placeId: string) => call<{ restaurant: PlaceRestaurant }>({ action: 'restaurant', placeId })
 export const searchNearby = (center: Point, radiusMiles: number) =>
   call<NearbyResult>({ action: 'nearby', latitude: center.latitude, longitude: center.longitude, radiusMiles })

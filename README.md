@@ -12,7 +12,7 @@ Sales automation beta for Cate: one city manager running catering sales for 20+ 
 ## What works today
 
 - Sign in (Supabase email and password).
-- Add a restaurant by Google Place ID. Name, address, phone, website and Google's price level fill in.
+- Add a restaurant by name (Google search) or Place ID. Name, address, phone, website and Google's price level fill in.
 - Set Cate's classification: price tier (under $20, $20–45, over $45), Cate offer (Catering partnership $995/mo, Group Dining $199/mo) and who sends (Cate portfolio manager, the restaurant's inbox, or both).
 - Find organizations within 10, 20 or 30 miles: offices, medical, schools and community, venues and partners. Results are saved as prospects with distance and segment.
 - A first strategy per restaurant: sample drops (up to 4 a month), repeat buyers to work, and big relationships.

@@ -77,6 +77,19 @@ async function call(url,init,{fetch,reserve,sku,timeoutMs=10000}){
  try{return await response.json()}catch{throw new PlacesError('unavailable','Google Places returned an unreadable response.')}
 }
 
+// Find a restaurant by name ("Salento Italia Nashville") so nobody needs a Place ID.
+// Text Search with Pro fields only (id, name, address): the text_pro cap, 5 results.
+export const FIND_FIELDS=['places.id','places.displayName','places.formattedAddress','places.primaryType'].join(',')
+const NASHVILLE={latitude:36.1627,longitude:-86.7816}
+export async function findRestaurants(query,{apiKey,fetch=globalThis.fetch,reserve,near=NASHVILLE}){
+ const q=typeof query==='string'?query.trim():''
+ if(q.length<2||q.length>120)throw new PlacesError('invalid','Type at least two characters of the restaurant name.')
+ const body=await call(`${PLACES_ORIGIN}/v1/places:searchText`,{method:'POST',headers:{'Content-Type':'application/json','X-Goog-Api-Key':apiKey,'X-Goog-FieldMask':FIND_FIELDS},
+  body:JSON.stringify({textQuery:q,pageSize:5,locationBias:{circle:{center:near,radius:50000}}})},{fetch,reserve,sku:'text_pro'})
+ const places=Array.isArray(body?.places)?body.places:[]
+ return {matches:places.filter(x=>typeof x?.id==='string'&&placeIdPattern.test(x.id)).slice(0,5).map(x=>({placeId:x.id,name:text(x.displayName?.text,200),address:text(x.formattedAddress),primaryType:text(x.primaryType,80)}))}
+}
+
 export async function lookupRestaurant(placeId,{apiKey,fetch=globalThis.fetch,reserve}){
  if(typeof placeId!=='string'||!placeIdPattern.test(placeId))throw new PlacesError('invalid','Enter a valid Google Place ID.')
  const place=await call(`${PLACES_ORIGIN}/v1/places/${encodeURIComponent(placeId)}`,{method:'GET',headers:{'X-Goog-Api-Key':apiKey,'X-Goog-FieldMask':RESTAURANT_FIELDS}},{fetch,reserve,sku:'details_enterprise'})

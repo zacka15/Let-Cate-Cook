@@ -1,5 +1,5 @@
 import {timingSafeEqual,createHash} from 'node:crypto'
-import {lookupRestaurant,searchNearbyOrganizations,searchTerritory,monthlyCaps,PlacesError} from './google-places.mjs'
+import {lookupRestaurant,findRestaurants,searchNearbyOrganizations,searchTerritory,monthlyCaps,PlacesError} from './google-places.mjs'
 import {researchProspect,verifyEmail} from './research.mjs'
 import {readCommand,json,STATUS} from './google-places-http.mjs'
 
@@ -55,7 +55,8 @@ export async function handlePreviewPlaces(request,config,{store,fetch=globalThis
   if(command.action==='verify')return json(await verify(command.email,{reoonKey:config.reoonKey,fetch,reserve:blobReserve(store,caps)}))
   const options={apiKey:config.apiKey,fetch,reserve:blobReserve(store,caps)}
   const center={latitude:command.latitude,longitude:command.longitude}
-  const result=command.action==='restaurant'?{restaurant:await lookup(command.placeId,options)}
+  const result=command.action==='find'?await findRestaurants(command.query,options)
+   :command.action==='restaurant'?{restaurant:await lookup(command.placeId,options)}
    :command.action==='territory'?await territory({center,radiusMiles:command.radiusMiles,buyerTypes:command.buyerTypes},options)
    :await search({center:{latitude:command.latitude,longitude:command.longitude},radiusMiles:command.radiusMiles,segments:command.segments},options)
   return json(result)

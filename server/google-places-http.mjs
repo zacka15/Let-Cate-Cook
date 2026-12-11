@@ -1,5 +1,5 @@
 import {createClient} from '@supabase/supabase-js'
-import {lookupRestaurant,searchNearbyOrganizations,searchTerritory,monthlyCaps,PlacesError,SEGMENTS,BUYER_KEYS} from './google-places.mjs'
+import {lookupRestaurant,findRestaurants,searchNearbyOrganizations,searchTerritory,monthlyCaps,PlacesError,SEGMENTS,BUYER_KEYS} from './google-places.mjs'
 
 export const json=(body,status=200)=>new Response(JSON.stringify(body),{status,headers:{'Content-Type':'application/json','Cache-Control':'no-store'}})
 export const STATUS={invalid:400,not_found:404,cap_reached:429,google_quota:503,rejected:502,unavailable:503}
@@ -18,6 +18,7 @@ export async function readCommand(request){
  if(value.action==='territory'&&['action,latitude,longitude,radiusMiles','action,buyerTypes,latitude,longitude,radiusMiles'].includes(keys)
   &&[value.latitude,value.longitude,value.radiusMiles].every(Number.isFinite)&&(value.buyerTypes===undefined||Array.isArray(value.buyerTypes)&&value.buyerTypes.length<=BUYER_KEYS.length))return value
  if(value.action==='restaurant'&&keys==='action,placeId'&&typeof value.placeId==='string')return value
+ if(value.action==='find'&&keys==='action,query'&&typeof value.query==='string')return value
  if(value.action==='nearby'&&['action,latitude,longitude,radiusMiles','action,latitude,longitude,radiusMiles,segments'].includes(keys)
   &&[value.latitude,value.longitude,value.radiusMiles].every(Number.isFinite)&&(value.segments===undefined||Array.isArray(value.segments)&&value.segments.length<=SEGMENTS.length))return value
  throw new Error('Invalid command')
@@ -57,7 +58,8 @@ export async function handleGooglePlaces(request,config,{makeClient=createClient
   }
   const options={apiKey:config.apiKey,fetch,reserve}
   const center={latitude:command.latitude,longitude:command.longitude}
-  const result=command.action==='restaurant'?{restaurant:await lookup(command.placeId,options)}
+  const result=command.action==='find'?await findRestaurants(command.query,options)
+   :command.action==='restaurant'?{restaurant:await lookup(command.placeId,options)}
    :command.action==='territory'?await territory({center,radiusMiles:command.radiusMiles,buyerTypes:command.buyerTypes},options)
    :await search({center:{latitude:command.latitude,longitude:command.longitude},radiusMiles:command.radiusMiles,segments:command.segments},options)
   return json(result)

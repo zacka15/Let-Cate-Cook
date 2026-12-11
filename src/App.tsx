@@ -1,7 +1,7 @@
 import { Fragment, useCallback, useEffect, useState, type FormEvent, type ReactNode } from 'react'
 import type { Session } from '@supabase/supabase-js'
 import { configured, supabase } from './supabase'
-import { betaCode, lookupRestaurant, placesUsage, researchProspect, searchTerritory, verifyEmail, type Usage } from './places'
+import { betaCode, findRestaurants, lookupRestaurant, placesUsage, researchProspect, searchTerritory, verifyEmail, type PlaceMatch, type Usage } from './places'
 import { clearPreview, store, type Prospect, type Research, type Restaurant } from './store'
 import { buildStrategy } from './strategy'
 import { BUYERS, fitScore, prospectBrief, prospectPlan } from './buyers'
@@ -111,25 +111,40 @@ function Console() {
 }
 
 function AddRestaurant({ onAdded }: { onAdded: (id: string) => void }) {
-  const [placeId, setPlaceId] = useState(''); const [busy, setBusy] = useState(false); const [error, setError] = useState('')
-  async function submit(event: FormEvent) {
-    event.preventDefault(); setBusy(true); setError('')
+  const [query, setQuery] = useState(''); const [matches, setMatches] = useState<PlaceMatch[] | null>(null)
+  const [busy, setBusy] = useState(''); const [error, setError] = useState('')
+  async function search(event: FormEvent) {
+    event.preventDefault(); setBusy('search'); setError(''); setMatches(null)
+    const q = query.trim()
     try {
-      const { restaurant: p } = await lookupRestaurant(placeId.trim())
+      // A pasted Place ID still works.
+      if (/^ChIJ[A-Za-z0-9_-]{10,}$/.test(q)) return await add(q)
+      const { matches } = await findRestaurants(q); setMatches(matches)
+      if (!matches.length) setError('No matches on Google. Try the name with the neighborhood or city.')
+    } catch (e) { setError(e instanceof Error ? e.message : 'Search failed') } finally { setBusy(b => b === 'search' ? '' : b) }
+  }
+  async function add(placeId: string) {
+    setBusy(placeId); setError('')
+    try {
+      const { restaurant: p } = await lookupRestaurant(placeId)
       const id = await store.addRestaurant({
         google_place_id: p.placeId, name: p.name, address: p.address || null, phone: p.phone || null, website: p.website || null,
         google_maps_uri: p.mapsUrl || null, google_price_level: p.priceLevel || null, google_types: p.types,
         latitude: p.location.latitude, longitude: p.location.longitude, location_fetched_at: new Date().toISOString(),
       })
-      setPlaceId(''); onAdded(id)
-    } catch (e) { setError(e instanceof Error ? e.message : 'Lookup failed') } finally { setBusy(false) }
+      setQuery(''); setMatches(null); onAdded(id)
+    } catch (e) { setError(e instanceof Error ? e.message : 'Lookup failed') } finally { setBusy('') }
   }
-  return <form className="card" onSubmit={submit}>
+  return <form className="card" onSubmit={search}>
     <h2>Add a restaurant</h2>
-    <label>Google Place ID<input required placeholder="ChIJ…" value={placeId} onChange={e => setPlaceId(e.target.value)} /></label>
-    <p className="hint">Find it with Google's <a href="https://developers.google.com/maps/documentation/places/web-service/place-id" target="_blank" rel="noreferrer">Place ID finder</a>. Name, address, phone, website and price level fill in.</p>
+    <label>Restaurant name<input required placeholder="e.g. Salento Italia Nashville" value={query} onChange={e => setQuery(e.target.value)} /></label>
+    <button disabled={!!busy}>{busy === 'search' ? 'Searching…' : 'Find on Google'}</button>
+    {matches && matches.length > 0 && <ul className="list matches">{matches.map(m => <li key={m.placeId}>
+      <button type="button" className="row" disabled={!!busy} onClick={() => add(m.placeId)}>
+        <span><strong>{m.name}</strong><br /><span className="small muted">{m.address}</span></span>
+        <span className="small">{busy === m.placeId ? 'Adding…' : 'Add'}</span>
+      </button></li>)}</ul>}
     {error && <p className="error" role="alert">{error}</p>}
-    <button disabled={busy}>{busy ? 'Looking up…' : 'Add restaurant'}</button>
   </form>
 }
 
