@@ -277,7 +277,7 @@ function Contacts({ prospect: p, askFor, onChanged }: { prospect: Prospect; askF
     <p><strong>Contact:</strong> {top ? <>{top.name}, {top.title}</> : <>ask for the {askFor.join(' or ')}</>}
       {email && <> · {email}{top && !top.email && email === top.guesses[0] ? ' (guessed)' : ''} {badge(email)}</>}
       {!email && r.phones[0] && <> · {r.phones[0]}</>}</p>
-    {(others.length > 0 || moreEmails.length > 0 || r.phones.length > 0) && <details className="more"><summary>{others.length + moreEmails.length} more contacts</summary>
+    {(others.length > 0 || moreEmails.length > 0 || r.phones.length > 0) && <details className="more"><summary>{others.length + moreEmails.length ? `${others.length + moreEmails.length} more contact${others.length + moreEmails.length === 1 ? '' : 's'}` : 'Phone numbers'}</summary>
       <ul>{others.map(o => <li key={o.name}>{o.name}, {o.title}{o.email ? <> · {o.email} {badge(o.email)}</> : o.guesses[0] ? <> · {o.guesses[0]} (guessed) {badge(o.guesses[0])}</> : null}</li>)}
         {moreEmails.map(e => <li key={e.email}>{e.email}{e.role ? ' (shared inbox)' : ''} {badge(e.email)}</li>)}
         {r.phones.length > 0 && <li>{r.phones.slice(0, 3).join(' · ')}</li>}</ul></details>}
