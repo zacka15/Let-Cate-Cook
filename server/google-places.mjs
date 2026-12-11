@@ -40,6 +40,7 @@ export const BUYER_TYPES=[
  {key:'church',query:'church',type:'church',segment:'school'},
  {key:'hotel',query:'hotel with meeting space',type:'hotel',segment:'partner'},
  {key:'event_venue',query:'event venue',type:'event_venue',segment:'partner'},
+ {key:'athletics',query:'sports club team',type:'sports_club',segment:'school'},
 ]
 export const BUYER_KEYS=BUYER_TYPES.map(b=>b.key)
 const METERS_PER_MILE=1609.344

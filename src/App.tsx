@@ -4,7 +4,7 @@ import { configured, supabase } from './supabase'
 import { betaCode, findRestaurants, lookupRestaurant, placesUsage, researchProspect, searchTerritory, verifyEmail, type PlaceMatch, type Usage } from './places'
 import { clearPreview, store, type Prospect, type Research, type Restaurant } from './store'
 import { buildStrategy } from './strategy'
-import { BUYERS, fitScore, prospectBrief, prospectPlan } from './buyers'
+import { BUYERS, GROUPS, fitScore, groupOf, prospectBrief, prospectPlan } from './buyers'
 import { SAMPLE_RESTAURANT, sampleProspects } from './fixtures'
 
 const TIERS: Record<string, string> = { under_20: 'Under $20', '20_to_45': '$20–45', over_45: 'Over $45' }
@@ -152,7 +152,7 @@ function RestaurantDetail({ restaurant: r, onChanged }: { restaurant: Restaurant
   const [prospects, setProspects] = useState<Prospect[]>([])
   const [radius, setRadius] = useState(10); const [busy, setBusy] = useState(false)
   const [message, setMessage] = useState(''); const [error, setError] = useState('')
-  const [filter, setFilter] = useState<number>(30); const [open, setOpen] = useState<string | null>(null)
+  const [filter, setFilter] = useState<number>(30); const [group, setGroup] = useState('all'); const [open, setOpen] = useState<string | null>(null)
   const loadProspects = useCallback(async () => { setProspects(await store.prospects(r.id)) }, [r.id])
   useEffect(() => { void loadProspects() }, [loadProspects])
 
@@ -179,7 +179,9 @@ function RestaurantDetail({ restaurant: r, onChanged }: { restaurant: Restaurant
     } catch (e) { setError(e instanceof Error ? e.message : 'Search failed') } finally { setBusy(false) }
   }
   const toggleService = (s: string) => update({ service_types: r.service_types.includes(s) ? r.service_types.filter(x => x !== s) : [...r.service_types, s] })
-  const shown = prospects.filter(p => p.distance_miles <= filter).map(p => ({ ...p, fit: fitScore(r, p) })).sort((a, b) => b.fit.score - a.fit.score)
+  const inRange = prospects.filter(p => p.distance_miles <= filter)
+  const groupCounts = Object.fromEntries(GROUPS.map(g => [g.key, inRange.filter(p => groupOf(p.buyer_type) === g.key).length]))
+  const shown = inRange.filter(p => group === 'all' || groupOf(p.buyer_type) === group).map(p => ({ ...p, fit: fitScore(r, p) })).sort((a, b) => b.fit.score - a.fit.score)
   const counts = [10, 20, 30].map(m => prospects.filter(p => p.distance_miles <= m).length)
   const plays = buildStrategy(r, prospects)
   const sample = r.google_place_id.startsWith('SAMPLE_')
@@ -227,6 +229,10 @@ function RestaurantDetail({ restaurant: r, onChanged }: { restaurant: Restaurant
       {error && <p className="error" role="alert">{error}</p>}
       <div className="row-inline" role="group" aria-label="Show within">
         {[10, 20, 30].map((m, i) => <button key={m} className={m === filter ? 'chip active' : 'chip'} onClick={() => setFilter(m)}>Within {m} mi · {counts[i]}</button>)}
+      </div>
+      <div className="row-inline" role="group" aria-label="Prospect type">
+        <button className={group === 'all' ? 'chip active' : 'chip'} onClick={() => setGroup('all')}>All types · {inRange.length}</button>
+        {GROUPS.map(g => <button key={g.key} className={group === g.key ? 'chip active' : 'chip'} onClick={() => setGroup(g.key)}>{g.label} · {groupCounts[g.key]}</button>)}
       </div>
       <p className="hint">Ranked by fit. Click an organization for the reasoning and a plan for that prospect.</p>
       <table><thead><tr><th>Organization</th><th>Type</th><th>Miles</th><th>Fit</th><th>Status</th></tr></thead><tbody>

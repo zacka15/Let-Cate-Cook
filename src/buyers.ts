@@ -86,6 +86,11 @@ export const BUYERS: Record<string, Buyer> = {
     bookers: ['Venue Manager', 'Events Director', 'Sales Manager'],
     opener: 'Apply to the venue’s preferred caterer list; offer a tasting for their sales team.', timing: 'Pitch in winter, before the spring and fall event seasons.',
     why: 'One preferred-caterer listing can send many events a year.' },
+  athletics: { label: 'Athletics team', cateringScore: 26, size: 'medium', tierFit: ['under_20', '20_to_45'], serviceFit: ['drop_off', 'buffet', 'boxed'],
+    occasions: ['Team meals before and after games', 'Tournament weekends', 'End-of-season banquets', 'Booster club events'],
+    bookers: ['Team Manager', 'Head Coach', 'Athletic Director', 'Booster Club President'],
+    opener: 'Offer a team meal for the next home game or tournament, with a per-player price.', timing: 'Early in the week, before game day. Plan around the season schedule.',
+    why: 'Teams eat together every week in season, and parents or boosters pay per player.' },
 }
 
 const TIER_LABEL: Record<string, string> = { under_20: 'under $20', '20_to_45': '$20–45', over_45: 'over $45' }
@@ -95,7 +100,7 @@ export type Profile = { style: 'upscale' | 'casual' | 'mid'; cuisine: string; la
 // What kind of restaurant this is, from Cate's tier and Google's types and price level.
 export function restaurantProfile(r: Restaurant): Profile {
   const t = r.google_types || []
-  const cuisine = t.find(x => x.endsWith('_restaurant') && x !== 'restaurant')?.replace('_restaurant', '').replace(/_/g, ' ')
+  const cuisine = t.find(x => x.endsWith('_restaurant') && x !== 'restaurant')?.replace('_restaurant', '').replace(/_/g, ' ').replace(/\b\w/g, c => c.toUpperCase())
     ?? (t.includes('steak_house') ? 'steak' : t.includes('bakery') ? 'bakery' : t.includes('cafe') ? 'cafe' : '')
   const pricey = r.price_tier === 'over_45' || ['PRICE_LEVEL_EXPENSIVE', 'PRICE_LEVEL_VERY_EXPENSIVE'].includes(r.google_price_level || '') || t.includes('steak_house') || t.includes('fine_dining_restaurant')
   const cheap = r.price_tier === 'under_20' || ['PRICE_LEVEL_INEXPENSIVE'].includes(r.google_price_level || '') || ['fast_food_restaurant', 'barbecue_restaurant', 'pizza_restaurant', 'sandwich_shop', 'mexican_restaurant', 'hamburger_restaurant'].some(x => t.includes(x))
@@ -227,7 +232,8 @@ export function prospectBrief(r: Restaurant, p: Prospect): Brief | null {
   const reasons: string[] = []
   if (a && a.buys_food !== 'unknown') reasons.push(a.summary.split(/(?<=\.)\s/)[0])
   else if (a?.site_mismatch || a?.located_elsewhere) reasons.push(a.summary.split(/(?<=\.)\s/)[0])
-  reasons.push(angle(profile, p.buyer_type || '', r.name) ?? b.why)
+  // Plain facts, not pitch copy: what this kind of organization usually orders.
+  reasons.push(`Usually orders for: ${b.occasions.slice(0, 3).map((o, i) => i ? o.charAt(0).toLowerCase() + o.slice(1) : o).join(', ')}.`)
   const facts = [`${p.distance_miles} mi`, b.label]
   if (b.size === 'large') facts.push('Large')
   const warnings: string[] = []
@@ -241,3 +247,14 @@ export function prospectBrief(r: Restaurant, p: Prospect): Brief | null {
     : 'Too far for routine samples: offer a tasting or a quote for one event.'
   return { offer, goal, reasons: reasons.slice(0, 2), facts, warnings, move, askFor: b.bookers.slice(0, 2) }
 }
+
+// Prospect types for filtering the territory list.
+export const GROUPS: Array<{ key: string; label: string; types: string[] }> = [
+  { key: 'offices', label: 'Corporate & offices', types: ['corporate_office', 'law_firm', 'accounting_firm', 'insurance_agency', 'real_estate_office', 'bank', 'car_dealer'] },
+  { key: 'healthcare', label: 'Healthcare', types: ['medical_practice', 'dental_office', 'physical_therapy'] },
+  { key: 'hospitals', label: 'Hospitals', types: ['hospital'] },
+  { key: 'partnerships', label: 'Partnerships', types: ['hotel', 'event_venue', 'university'] },
+  { key: 'athletics', label: 'Athletics teams', types: ['athletics'] },
+  { key: 'schools', label: 'Schools & churches', types: ['school', 'church'] },
+]
+export const groupOf = (buyerType: string | null) => GROUPS.find(g => g.types.includes(buyerType || ''))?.key ?? 'other'
