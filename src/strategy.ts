@@ -24,20 +24,37 @@ function pick(list: Ranked[], n: number, perType: number, used: Set<string>, fam
   return out
 }
 
+// Payoff of a sample drop: fit, plus weight for institutions where one department leads to
+// many orders, for size, and for website evidence that they buy food for groups.
+function dropValue(p: Ranked): number {
+  const b = BUYERS[p.buyer_type || '']; const a = p.research?.assessment
+  let v = p.fit
+  if (COMMUNITY.includes(p.buyer_type || '')) v += 15
+  if (b?.size === 'large') v += 8
+  if (a?.headcount && !['families', 'members', 'congregants'].includes(a.headcount.what)) v += a.headcount.value >= 100 ? 8 : a.headcount.value >= 25 ? 4 : 0
+  if (a?.buys_food === 'strong') v += 8
+  return v
+}
+// Worth a drop: big enough that one good lunch can turn into many orders.
+function worthADrop(p: Ranked): boolean {
+  const b = BUYERS[p.buyer_type || '']; const a = p.research?.assessment
+  if (!b || a?.buys_food === 'against') return false
+  if (['hotel', 'event_venue'].includes(p.buyer_type || '')) return false // partners, not lunch buyers
+  if (b.size === 'large' || p.buyer_type === 'athletics') return true
+  if (a?.buys_food === 'strong') return true
+  return !!a?.headcount && a.headcount.value >= 25 && !['families', 'members', 'congregants'].includes(a.headcount.what)
+}
+
 export function buildStrategy(r: Restaurant, prospects: Prospect[]): Play[] {
   const ranked = prospects.filter(open).map(p => ({ ...p, fit: fitScore(r, p).score })).sort((a, b) => b.fit - a.fit || a.distance_miles - b.distance_miles)
   const dropMiles = r.service_types.includes('full_service') ? 20 : 10
   const used = new Set<string>(), families = new Set<string>()
-  // Samples: 2 big organizations nearby (one department or team each, to start a long relationship)
-  // and 2 offices or practices that reorder often. Fill from the other kind if one runs short.
-  const nearBig = pick(ranked.filter(p => COMMUNITY.includes(p.buyer_type || '') && p.distance_miles <= dropMiles), 2, 1, used, families, true)
-  const nearSmall = pick(ranked.filter(p => !COMMUNITY.includes(p.buyer_type || '') && !['hotel', 'event_venue'].includes(p.buyer_type || '') && p.distance_miles <= dropMiles && (BUYERS[p.buyer_type || '']?.cateringScore ?? 0) >= 24), 4 - nearBig.length, 1, used, families, true)
-  const samples = [...nearBig, ...nearSmall].sort((a, b) => b.fit - a.fit)
-  const big = pick(ranked.filter(isLarge), 6, 2, used, families, true)
+  const candidates = pick(ranked.filter(p => p.distance_miles <= dropMiles && worthADrop(p)).sort((a, b) => dropValue(b) - dropValue(a) || a.distance_miles - b.distance_miles), 12, 3, used, families, true)
   const repeat = pick(ranked.filter(p => !isLarge(p) && p.distance_miles <= 20), 10, 3, used, families, true)
+  const big = pick(ranked.filter(isLarge), 6, 2, used, families, true)
   return [
-    { key: 'samples', title: 'Sample drops this month', why: `Up to 4 a month within ${dropMiles} mi: 2 at hospitals, universities or schools (one department or team each, to start a relationship), 2 at offices or practices that reorder often. Paid by the restaurant, approved by the city manager.`, prospects: samples },
-    { key: 'repeat', title: 'Repeat buyers to work', why: 'Next-best offices and practices within 20 mi with recurring meetings and staff meals.', prospects: repeat },
-    { key: 'big', title: 'Big relationships', why: 'More universities, hospitals, schools, hotels and venues with many people who can order. Aim for preferred-vendor status. Worth a personal visit.', prospects: big },
+    { key: 'samples', title: 'Sample drop candidates', why: `Places within ${dropMiles} mi where one good lunch could turn into many orders: hospitals, universities, schools, corporate offices, athletics programs, and organizations whose website shows 25+ staff or catered events. Ranked by payoff. You pick which to do; the restaurant pays for each drop.`, prospects: candidates },
+    { key: 'repeat', title: 'Repeat buyers to work', why: 'Offices and practices within 20 mi with recurring meetings and staff meals. Reach them by email and a menu, not a sample.', prospects: repeat },
+    { key: 'big', title: 'Other big relationships', why: 'Large organizations outside sample range, plus hotels and venues. Aim for preferred-vendor status; worth a personal visit.', prospects: big },
   ]
 }
