@@ -1,7 +1,8 @@
 import { Fragment, useCallback, useEffect, useState, type FormEvent, type ReactNode } from 'react'
 import type { Session } from '@supabase/supabase-js'
 import { configured, supabase } from './supabase'
-import { betaCode, findRestaurants, lookupRestaurant, placesUsage, researchProspect, searchTerritory, verifyEmail, type PlaceMatch, type Usage } from './places'
+import { betaCode, cateCustomers, findRestaurants, lookupRestaurant, placesUsage, researchProspect, searchTerritory, verifyEmail, type CateCustomer, type PlaceMatch, type Usage } from './places'
+import { matchCustomer } from '../server/customer-keys.mjs'
 import { clearPreview, store, type Prospect, type Research, type Restaurant } from './store'
 import { buildStrategy } from './strategy'
 import { BUYERS, GROUPS, fitScore, groupOf, prospectBrief, prospectPlan } from './buyers'
@@ -154,6 +155,10 @@ function RestaurantDetail({ restaurant: r, onChanged }: { restaurant: Restaurant
   const [message, setMessage] = useState(''); const [error, setError] = useState('')
   const [filter, setFilter] = useState<number>(30); const [group, setGroup] = useState('all'); const [open, setOpen] = useState<string | null>(null)
   const loadProspects = useCallback(async () => { setProspects(await store.prospects(r.id)) }, [r.id])
+  // Organizations that already order from a Cate restaurant (team mode only; empty in preview).
+  const [customers, setCustomers] = useState<CateCustomer[]>([])
+  useEffect(() => { cateCustomers().then(x => setCustomers(x.customers)).catch(() => setCustomers([])) }, [])
+  const customerOf = useCallback((p: Prospect) => customers.length ? matchCustomer({ name: p.name, website: p.research?.website }, customers) : null, [customers])
   useEffect(() => { void loadProspects() }, [loadProspects])
 
   async function update(fields: Partial<Restaurant>) {
@@ -183,7 +188,7 @@ function RestaurantDetail({ restaurant: r, onChanged }: { restaurant: Restaurant
   const groupCounts = Object.fromEntries(GROUPS.map(g => [g.key, inRange.filter(p => groupOf(p.buyer_type) === g.key).length]))
   const shown = inRange.filter(p => group === 'all' || groupOf(p.buyer_type) === group).map(p => ({ ...p, fit: fitScore(r, p) })).sort((a, b) => b.fit.score - a.fit.score)
   const counts = [10, 20, 30].map(m => prospects.filter(p => p.distance_miles <= m).length)
-  const plays = buildStrategy(r, prospects)
+  const plays = buildStrategy(r, prospects, customerOf)
   const sample = r.google_place_id.startsWith('SAMPLE_')
 
   return <>
@@ -237,18 +242,18 @@ function RestaurantDetail({ restaurant: r, onChanged }: { restaurant: Restaurant
       <p className="hint">Ranked by fit. Click an organization for the reasoning and a plan for that prospect.</p>
       <table><thead><tr><th>Organization</th><th>Type</th><th>Miles</th><th>Fit</th><th>Status</th></tr></thead><tbody>
         {shown.map(p => <Fragment key={p.id}><tr id={`p-${p.id}`} className={open === p.id ? 'open' : ''}>
-          <td><button className="link strong" aria-expanded={open === p.id} onClick={() => setOpen(open === p.id ? null : p.id)}>{p.name}</button><div className="muted small">{p.address}</div></td>
+          <td><button className="link strong" aria-expanded={open === p.id} onClick={() => setOpen(open === p.id ? null : p.id)}>{p.name}</button>{(() => { const c = customerOf(p); return c ? <span className="tag cust" title={`Last order ${c.last ?? 'unknown'}`}> Orders from {c.restaurant} · {c.orders}×</span> : null })()}<div className="muted small">{p.address}</div></td>
           <td>{BUYERS[p.buyer_type || '']?.label ?? SEGMENT_LABEL[p.segment]}</td><td>{p.distance_miles}</td>
           <td><span className={`fit fit-${p.fit.score >= 70 ? 'high' : p.fit.score >= 50 ? 'mid' : 'low'}`}>{p.fit.score}</span></td>
           <td><select aria-label={`Status for ${p.name}`} value={p.status} onChange={e => setStatus(p, e.target.value)}>{Object.entries(STATUSES).map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></td></tr>
-          {open === p.id && <tr className="plan-row"><td colSpan={5}><ProspectPanel restaurant={r} prospect={p} reasons={p.fit.reasons} onChanged={loadProspects} /></td></tr>}</Fragment>)}
+          {open === p.id && <tr className="plan-row"><td colSpan={5}><ProspectPanel restaurant={r} prospect={p} customer={customerOf(p)} onChanged={loadProspects} /></td></tr>}</Fragment>)}
         {!shown.length && <tr><td colSpan={5} className="muted">No organizations yet.</td></tr>}
       </tbody></table>
     </div>
   </>
 }
 
-function ProspectPanel({ restaurant, prospect, onChanged }: { restaurant: Restaurant; prospect: Prospect; reasons?: string[]; onChanged: () => void }) {
+function ProspectPanel({ restaurant, prospect, customer, onChanged }: { restaurant: Restaurant; prospect: Prospect; customer?: CateCustomer | null; onChanged: () => void }) {
   const brief = prospectBrief(restaurant, prospect), plan = prospectPlan(restaurant, prospect)
   if (!brief || !plan) return <p className="muted">No plan yet for this kind of organization.</p>
   const a = prospect.research?.assessment
@@ -256,7 +261,9 @@ function ProspectPanel({ restaurant, prospect, onChanged }: { restaurant: Restau
     <p className="brief-offer"><strong>{brief.offer}</strong> · aim for {brief.goal}</p>
     <ul className="brief-why">{brief.reasons.map(x => <li key={x}>{x}</li>)}</ul>
     <p className="brief-facts">{brief.facts.map(f => <span key={f} className="tag">{f}</span>)}{brief.warnings.map(w => <span key={w} className="tag warn">{w}</span>)}</p>
-    <p><strong>Next:</strong> {brief.move}</p>
+    {customer
+      ? <p className="cust-note"><strong>Already a Cate customer:</strong> orders from {customer.restaurant} ({customer.orders} orders{customer.last ? `, last ${customer.last}` : ''}). No cold outreach or sample drop: offer {restaurant.name} only through an opt-in suggestion or the rotation program.</p>
+      : <p><strong>Next:</strong> {brief.move}</p>}
     <Contacts prospect={prospect} askFor={brief.askFor} onChanged={onChanged} />
     <details className="more"><summary>More</summary>
       {a && a.signals.length > 0 && <><h4>From their website</h4>

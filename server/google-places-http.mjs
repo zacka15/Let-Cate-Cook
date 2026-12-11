@@ -1,4 +1,5 @@
 import {createClient} from '@supabase/supabase-js'
+import {buildCustomerIndex} from './customer-keys.mjs'
 import {lookupRestaurant,findRestaurants,searchNearbyOrganizations,searchTerritory,monthlyCaps,PlacesError,SEGMENTS,BUYER_KEYS} from './google-places.mjs'
 
 export const json=(body,status=200)=>new Response(JSON.stringify(body),{status,headers:{'Content-Type':'application/json','Cache-Control':'no-store'}})
@@ -13,6 +14,7 @@ export async function readCommand(request){
  if(!value||typeof value!=='object'||Array.isArray(value))throw new Error('Invalid command')
  const keys=Object.keys(value).sort().join(',')
  if(value.action==='usage'&&keys==='action')return value
+ if(value.action==='customers'&&keys==='action')return value
  if(value.action==='research'&&keys==='action,placeId'&&typeof value.placeId==='string')return value
  if(value.action==='verify'&&keys==='action,email'&&typeof value.email==='string')return value
  if(value.action==='territory'&&['action,latitude,longitude,radiusMiles','action,buyerTypes,latitude,longitude,radiusMiles'].includes(keys)
@@ -51,6 +53,15 @@ export async function handleGooglePlaces(request,config,{makeClient=createClient
   return result.data===true
  }
  try{
+  if(command.action==='customers'){
+   // Organizations that already order from a Cate restaurant, for the team only (never in preview).
+   const cate=makeClient(config.url,config.serviceKey,{db:{schema:'public'},auth:{persistSession:false,autoRefreshToken:false}})
+   const [accounts,locations]=await Promise.all([
+    cate.from('accounts').select('name,domain,website,primary_location_id,toast_order_count,toast_last_ordered_at').gt('toast_order_count',0).limit(5000),
+    cate.from('locations').select('id,name')])
+   if(accounts.error||locations.error)throw new PlacesError('unavailable','Cate customers could not be loaded.')
+   return json({customers:buildCustomerIndex(accounts.data,Object.fromEntries((locations.data||[]).map(l=>[l.id,l.name])))})
+  }
   if(command.action==='usage'){
    const usage=await service.rpc('google_places_usage_this_month')
    if(usage.error)throw new PlacesError('unavailable','Usage could not be loaded.')

@@ -51,6 +51,8 @@ export async function handlePreviewPlaces(request,config,{store,fetch=globalThis
  const caps={...monthlyCaps(config.env||{}),reoon:reoonCap(config.env||{})}
  try{
   if(command.action==='usage')return json({usage:await usageThisMonth(store),caps})
+  // Cate's customer list stays out of preview mode: it's only matched for signed-in team members.
+  if(command.action==='customers')return json({customers:[],preview:true})
   if(command.action==='research')return json(await research({placeId:command.placeId},{apiKey:config.apiKey,fetch,reserve:blobReserve(store,caps)}))
   if(command.action==='verify')return json(await verify(command.email,{reoonKey:config.reoonKey,fetch,reserve:blobReserve(store,caps)}))
   const options={apiKey:config.apiKey,fetch,reserve:blobReserve(store,caps)}

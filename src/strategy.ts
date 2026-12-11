@@ -45,8 +45,9 @@ function worthADrop(p: Ranked): boolean {
   return !!a?.headcount && a.headcount.value >= 25 && !['families', 'members', 'congregants'].includes(a.headcount.what)
 }
 
-export function buildStrategy(r: Restaurant, prospects: Prospect[]): Play[] {
-  const ranked = prospects.filter(open).map(p => ({ ...p, fit: fitScore(r, p).score })).sort((a, b) => b.fit - a.fit || a.distance_miles - b.distance_miles)
+export function buildStrategy(r: Restaurant, prospects: Prospect[], customerOf: (p: Prospect) => { restaurant: string; orders: number } | null = () => null): Play[] {
+  const existing = prospects.filter(p => open(p) && customerOf(p)).map(p => ({ ...p, fit: fitScore(r, p).score })).sort((a, b) => b.fit - a.fit)
+  const ranked = prospects.filter(p => open(p) && !customerOf(p)).map(p => ({ ...p, fit: fitScore(r, p).score })).sort((a, b) => b.fit - a.fit || a.distance_miles - b.distance_miles)
   const dropMiles = r.service_types.includes('full_service') ? 20 : 10
   const used = new Set<string>(), families = new Set<string>()
   const candidates = pick(ranked.filter(p => p.distance_miles <= dropMiles && worthADrop(p)).sort((a, b) => dropValue(b) - dropValue(a) || a.distance_miles - b.distance_miles), 12, 3, used, families, true)
@@ -56,5 +57,6 @@ export function buildStrategy(r: Restaurant, prospects: Prospect[]): Play[] {
     { key: 'samples', title: 'Sample drop candidates', why: `Places within ${dropMiles} mi where one good lunch could turn into many orders: hospitals, universities, schools, corporate offices, athletics programs, and organizations whose website shows 25+ staff or catered events. Ranked by payoff. You pick which to do; the restaurant pays for each drop.`, prospects: candidates },
     { key: 'repeat', title: 'Repeat buyers to work', why: 'Offices and practices within 20 mi with recurring meetings and staff meals. Reach them by email and a menu, not a sample.', prospects: repeat },
     { key: 'big', title: 'Other big relationships', why: 'Large organizations outside sample range, plus hotels and venues. Aim for preferred-vendor status; worth a personal visit.', prospects: big },
+    ...(existing.length ? [{ key: 'customers', title: 'Already Cate customers', why: 'These organizations already order from a Cate restaurant. No cold outreach or sample drops: offer this restaurant only through opt-in suggestions or a rotation program.', prospects: existing.slice(0, 12) }] : []),
   ]
 }

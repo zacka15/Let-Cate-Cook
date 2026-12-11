@@ -62,3 +62,9 @@ test('preview looks up through the cap and reports usage',async()=>{
  const usage=await (await handlePreviewPlaces(req({action:'usage'}),{...config,env},{store,lookup})).json()
  assert.deepEqual(usage,{usage:{nearby_pro:0,details_enterprise:1,text_pro:0,reoon:0},caps:{nearby_pro:4500,details_enterprise:1,text_pro:4500,reoon:300}})
 })
+
+test('preview mode never returns Cate customers',async()=>{
+ const res=await handlePreviewPlaces(req({action:'customers'},{'X-Beta-Code':''}),{...config,accessCode:''},{store:memoryStore()})
+ assert.equal(res.status,200)
+ assert.deepEqual(await res.json(),{customers:[],preview:true})
+})

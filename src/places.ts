@@ -52,3 +52,6 @@ export const searchTerritory = (center: Point, radiusMiles: number) =>
 export const placesUsage = () => call<Usage>({ action: 'usage' })
 export const researchProspect = (placeId: string) => call<Research>({ action: 'research', placeId })
 export const verifyEmail = (email: string) => call<{ email: string; status: string; safe: boolean; score?: number | null; note?: string }>({ action: 'verify', email })
+
+export type CateCustomer = { key: string; domain: string; restaurant: string; orders: number; last: string | null }
+export const cateCustomers = () => call<{ customers: CateCustomer[]; preview?: boolean }>({ action: 'customers' })
