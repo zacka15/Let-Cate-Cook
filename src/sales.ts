@@ -62,6 +62,7 @@ export function validateEntry(p: Prospect, history: Activity[], entry: Entry, da
   if (amount_cents != null && (!Number.isInteger(amount_cents) || amount_cents < 0 || amount_cents > 2147483647 ||
       !['order','drop'].includes(kind))) throw new Error('Invalid amount.')
   if (kind === 'order' && (!entry.order_ref?.trim() || !amount_cents)) throw new Error('Add a unique paid order ID and food sales above zero.')
+  if (kind === 'order' && !entry.contact_name?.trim()) throw new Error('Enter the paying organizer or company. The tasting host can be different.')
   if (entry.sample_id && (kind !== 'order' || !history.some(a => a.prospect_id === p.id && a.id === entry.sample_id &&
       a.kind === 'drop' && a.happened_on <= happened_on))) throw new Error('Choose a completed tasting on or before the order date for this prospect.')
 }

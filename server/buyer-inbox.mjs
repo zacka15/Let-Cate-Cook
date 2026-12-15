@@ -16,7 +16,7 @@ export async function checkInbox(caller,restaurantId,locationId,prospectId) {
    before_at:null,before_key:null,selected_key:null,
   })
   if(error||!Array.isArray(data?.rows))throw new Error('Mailbox unavailable')
-  if(data.rows.length>30)partial=true
+  if(data.rows.length>30||data.has_more===true||data.next_cursor)partial=true
   for(const row of data.rows.slice(0,30)){
    if(!row||row.location_id!==locationId||row.bounced||row.relevance==='hidden'||!row.all_sources?.includes('email'))continue
    if(!row.received_at||!Number.isFinite(Date.parse(row.received_at))||typeof row.item_key!=='string'||!row.item_key.startsWith('email:'))continue

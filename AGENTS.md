@@ -32,7 +32,7 @@ Online orders can replace existing calls. Measure incremental business separatel
 | --- | --- |
 | `main` at `760992f` | Contains PR #2 and the original handoff. Use the feature branch for the sales desk. |
 | `feat/relationship-follow-ups` | The full working version. Includes PR #2, the sales desk, history, research and approval controls. No patch needs to be applied. |
-| Local verification | 101 tests passed with fictional fixtures, mocked providers and PGlite. The client build passed. |
+| Local verification | 110 tests passed using fixtures, mocked providers and PGlite. TypeScript, the Vite build, strict lint and Netlify function bundling passed. The two-kitchen demo passed at desktop and mobile widths through approval, paid order attribution and reload. |
 | Release | Review branch only. Team staging, real provider calls, mailbox access and portfolio capacity are still unverified. |
 
 For a fresh checkout run `git clone --branch feat/relationship-follow-ups https://github.com/zacka15/Let-Cate-Cook.git`. If you already have a clone, fetch it and switch to the feature branch after preserving any local changes. Check for `src/SalesDesk.tsx` and three migrations. The earlier cumulative patch predates PR #2.
@@ -43,7 +43,7 @@ For a fresh checkout run `git clone --branch feat/relationship-follow-ups https:
 2. **Use purchase history.** Cate handles Toast onboarding. This app reads account summaries. One-time, repeat and explicitly churned buyers need different follow-ups. Review ambiguous names, aliases and departments without merging them automatically.
 3. **Discover local buyers.** Search 10, 20 or 30 miles. The standard search uses 17 requests. Eight specialty categories are optional. Score restaurant fit separately from tasting priority. Favor evidence of meal buying, a relevant organizer, feasible delivery and an appropriate occasion. A fit score is a ranking aid.
 4. **Route before outreach.** An opt-out stops contact. An active claim protects the same Place across the team. Local customers go to reorder review. Other kitchens' customers require internal permission review. Incomplete checks pause recommendations. Closing a lead releases one kitchen's claim. An explicit opt-out covers the whole team at that Place.
-5. **Research and approve.** An operator can start or stop a foreground batch of up to 100 locations. Check buyers in groups of ten, save website research, recheck matches and verify at most one published address per location. Draft approval requires a published, on-domain address with Reoon status `safe` and its safety flag true. Never infer buyer identity from deliverability. Approval saves a draft. Sending remains manual.
+5. **Research and approve.** An operator can start or stop a foreground batch of up to 100 locations. Check buyers in groups of ten, save website research, recheck matches and verify at most one published address per location. Draft approval requires a published, on-domain address with Reoon status `safe` and its safety flag true. Never infer buyer identity from deliverability. Team approval checks the inbox and portfolio again. A partial mailbox or an unreviewed reply pauses approval. Approval saves a draft. Sending remains manual.
 6. **Follow up.** Incoming mail checks are read-only and require operator confirmation. Review replies the same day, delivered tastings after one day and logged contacts after three days by default, in Central time. Respect explicit dates and holds. These are working defaults.
 7. **Measure outcomes.** Keep the tasting host, paying organizer and order ID separate. Link a paid order to a completed tasting only on confirmed evidence. Conversion equals distinct converted deliveries divided by completed deliveries. A second order adds revenue once without another conversion. Exclude scheduled visits. Keep unknown costs blank. Menu price is a poor proxy for actual cost.
 
@@ -55,7 +55,7 @@ For a fresh checkout run `git clone --branch feat/relationship-follow-ups https:
 | 4. Buyer identity, 5. Toast history, 6. retention versus acquisition | Initial matching and routing work locally. Reconcile real accounts and referrals privately. |
 | 7. Buyer categories, 8. tasting priority | Implemented. Validate recommendations against real ordering patterns. |
 | 9. Batch research, 10. draft approval, 11. follow-ups and outcomes | Exercised with test data. Live provider and mail checks remain open. |
-| 12. Portfolio sales desk | Local preview works. Capacity at scale is unproven. |
+| 12. Portfolio sales desk | Two sample kitchens share the Team routing rules. The queue passed synthetic 25, 50 and 100 kitchen runs with 25 prospects each. Live capacity remains unproven. |
 
 ## Where to work
 
@@ -63,16 +63,16 @@ For a fresh checkout run `git clone --branch feat/relationship-follow-ups https:
 | --- | --- |
 | Restaurant setup, ranking and recommendations | `src/App.tsx`, `src/buyers.ts`, `src/strategy.ts` |
 | Discovery, website evidence and matching | `server/google-places-http.mjs`, `server/research.mjs`, `server/assessment.mjs`, `server/customer-keys.mjs` |
-| Sales desk, tasks, research batches and mail | `src/SalesDesk.tsx`, `src/sales.ts`, `src/deskData.ts`, `server/buyer-inbox.mjs` |
+| Sales desk, tasks, research batches and mail | `src/SalesDesk.tsx`, `src/sales.ts`, `src/deskData.ts`, `src/demo.ts`, `server/buyer-inbox.mjs` |
 | Persistence and tests | `src/store.ts`, `supabase/migrations/`, `tests/` |
 
-Use Node 22 or newer. Run `npm ci` on a fresh checkout, then `npm run dev`. Load the sample restaurant and select **Sales desk** on the feature branch. Run `npm test`, `npm run build` and `npm run lint -- --max-warnings 0` to verify changes.
+Use Node 22 or newer. Run `npm ci` on a fresh checkout, then `npm run dev`. Select **Try two kitchens** and **Compare both recommendations**. The README includes the full demo. Run `npm test`, `npm run build` and `npm run lint -- --max-warnings 0` to verify changes.
 
 ## Next work
 
 1. **Verify Team staging first.** Check active claims and branch mappings. Compare migration history with the three ordered migrations in the feature branch. The history table must exist before the updated buyer handler runs. Use isolated staging and existing test logins. Verify two kitchens, two authorized operators, an unrelated user, a stale save and an opt-out.
 2. **Reconcile the pilots privately.** Compare imported accounts and known paid orders against the source records. Test a referral with different host and payer, an unknown cost, a repeat order and an ambiguous match. Verify the mailbox contract and a budgeted provider call with authorization.
-3. **Measure capacity.** Test 25, 50 and 100 restaurants. Track operator minutes, provider credits, missed replies, duplicate touches and paid outcomes. The existing batch test used 25 simulated prospects.
+3. **Measure capacity.** Test 25, 50 and 100 restaurants. Track operator minutes, provider credits, missed replies, duplicate touches and paid outcomes. The research batch test uses 25 simulated prospects. The separate 2,500-prospect queue test stubs the portfolio response.
 
 ## Keep this handoff current
 

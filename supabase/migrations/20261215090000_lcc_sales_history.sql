@@ -22,6 +22,7 @@ create table lcc.sales_activities (
   check (kind <> 'approved' or (recipient is not null and length(trim(note))>0)),
   check (kind <> 'note' or length(trim(note))>0),
   check (kind in ('order','drop') or amount_cents is null),
+  constraint lcc_order_requires_payer check (kind <> 'order' or (contact_name is not null and contact_name ~ '[^[:space:]]')),
   check ((kind='order' and amount_cents is not null and amount_cents>0 and order_ref is not null)
       or (kind<>'order' and sample_id is null and order_ref is null)),
   check (kind='reply' or source_key is null)

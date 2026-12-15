@@ -1,18 +1,21 @@
 import { store, type Restaurant, type Research, type Prospect } from './store'
-import { checkPortfolio, researchProspect, verifyEmail } from './places'
+import { sampleRouting } from './demo'
+import { checkInbox, checkPortfolio, researchProspect, verifyEmail } from './places'
 import { mergeResearch, verificationState } from './contactPolicy'
 import { byPriority, eligibleRecipients, plus, tasks, today, type Entry, type Task } from './sales'
 
-export async function loadDesk(restaurants: Restaurant[], day: string, signal: AbortSignal) {
-  const preview = store.mode === 'preview'
+export async function loadDesk(restaurants: Restaurant[], day: string, signal: AbortSignal,
+  source: Pick<typeof store, 'mode' | 'activities' | 'prospects'> = store, lookup = checkPortfolio) {
+  const preview = source.mode === 'preview'
   if (!restaurants.length) return {rows:[] as Task[],warnings:[] as string[]}
-  const [history,prospects] = await Promise.all([store.activities(),store.prospects()])
+  const [history,prospects] = await Promise.all([source.activities(),source.prospects()])
   const rows: Task[] = [], warnings: string[] = []
   if (signal.aborted || !prospects.length) return {rows,warnings}
   // Build the account index once per refresh even when many kitchens share a market.
   let matches = null
-  try { matches = preview ? new Map() : await checkPortfolio(null,prospects) }
+  try { matches = preview ? sampleRouting(restaurants,prospects) : await lookup(null,prospects) }
   catch { warnings.push('the portfolio') }
+  if (signal.aborted) return {rows,warnings}
   const byKitchen = new Map(restaurants.map(r => [r.id, [] as Prospect[]]))
   const kitchenOf = new Map(prospects.map(p => [p.id,p.restaurant_id]))
   const events = new Map(restaurants.map(r => [r.id, [] as typeof history]))
@@ -30,18 +33,35 @@ export async function loadDesk(restaurants: Restaurant[], day: string, signal: A
   return { rows: rows.sort(byPriority), warnings }
 }
 
+// A reply may have arrived while the operator edited the draft. An earlier
+// inbox snapshot or a partial response cannot clear this review.
+export async function checkBeforeApproval(t: Task, inbox = checkInbox) {
+  const result = await inbox(t.restaurant.id,t.prospect.id)
+  const recipients = eligibleRecipients(t.prospect)
+  if (!recipients.length || result?.partial !== false || result.checked !== recipients.length || !Array.isArray(result.matches)) {
+    throw new Error('Inbox check incomplete. Review the linked mailbox and refresh before approving.')
+  }
+  const logged = new Set(t.history.filter(a => a.kind === 'reply' && a.source_key).map(a => a.source_key))
+  if (result.matches.some(m => !m?.key || !logged.has(m.key))) {
+    throw new Error('A possible reply needs review. Check the Cate inbox before approving this draft.')
+  }
+}
+
 // Re-read after the operator has edited the draft. The activity RPC independently
 // checks the prospect's status, event sequence, opt-out and saved verification.
 export async function saveActivity(t: Task, entry: Entry) {
   if (['approved','outbound','scheduled'].includes(entry.kind)) {
     const priorTouch = t.recommendation?.kind === 'progress' && entry.kind === 'outbound'
     if (t.lane === 'paused' || (t.lane === 'review' && !priorTouch)) throw new Error('Resolve this account before continuing.')
+    if (entry.kind === 'approved' && (!t.draft || !entry.recipient || !eligibleRecipients(t.prospect).includes(entry.recipient))) {
+      throw new Error('Review the conversation and verify the published recipient first.')
+    }
     if (store.mode === 'team') {
+      if (entry.kind === 'approved') await checkBeforeApproval(t)
       const current = await checkPortfolio(t.restaurant.id,[t.prospect])
       const row = current.get(t.prospect.id)
       if (row?.route !== 'new' || t.decision?.route !== 'new') throw new Error('Relationship changed or needs owner review. Refresh the desk.')
     }
-    if (entry.kind === 'approved' && !t.draft) throw new Error('Review the conversation first.')
   }
   await store.recordActivity(t.prospect,t.history,entry)
 }

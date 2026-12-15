@@ -81,12 +81,18 @@ function teamStore(): Store {
     },
     async activities() {
       const rows: Activity[] = []
+      let expected: number | undefined
       for (;;) {
         const { data, error, count } = await supabase.from('sales_activities').select('*',{count:'exact'})
           .eq('org_id',orgId).order('seq').range(rows.length,rows.length + 249)
         if (error || count == null || !data || (!data.length && rows.length < count)) throw new Error('Could not load team history. Check the sales history migration and retry.')
+        expected ??= count
+        if (count !== expected || rows.length + data.length > count) throw new Error('History changed. Refresh the desk.')
         rows.push(...data as Activity[])
-        if (rows.length >= count) return rows
+        if (rows.length === count) {
+          if (new Set(rows.map(a => a.id)).size !== count) throw new Error('History changed. Refresh the desk.')
+          return rows
+        }
       }
     },
     async recordActivity(p, history, entry) {
@@ -129,6 +135,11 @@ function load(): Saved {
 const save = (s: Saved) => localStorage.setItem(KEY, JSON.stringify(s))
 const id = () => crypto.randomUUID()
 
+function optedOut(s: Saved, place: string) {
+  return s.activities?.some(a => a.kind === 'opt_out' &&
+    s.prospects.some(p => p.id === a.prospect_id && p.google_place_id === place))
+}
+
 export function previewStore(): Store {
   return {
     mode: 'preview',
@@ -146,14 +157,20 @@ export function previewStore(): Store {
       const s = load()
       for (const row of rows) {
         const existing = s.prospects.find(p => p.restaurant_id === row.restaurant_id && p.google_place_id === row.google_place_id)
-        if (!existing) s.prospects.push({ ...row, id: id(), status: 'new' })
+        if (!existing) s.prospects.push({ ...row, id: id(), status: optedOut(s,row.google_place_id) ? 'not_a_fit' : 'new' })
         else if (!existing.buyer_type) Object.assign(existing, { buyer_type: row.buyer_type, segment: row.segment, distance_miles: row.distance_miles })
       }
       // Drop untyped results from the earlier nearby search once a typed search has run.
       if (rows.length) s.prospects = s.prospects.filter(p => p.restaurant_id !== rows[0].restaurant_id || p.buyer_type || p.status !== 'new')
       save(s)
     },
-    async updateProspect(pid, fields) { const s = load(); const p = s.prospects.find(x => x.id === pid); if (p) Object.assign(p, fields); save(s) },
+    async updateProspect(pid, fields, previousStatus) {
+      const s = load(), p = s.prospects.find(x => x.id === pid)
+      if (!p || p.status !== previousStatus) throw new Error('Prospect changed. Refresh before trying again.')
+      if (fields.status && fields.status !== 'not_a_fit' && optedOut(s,p.google_place_id)) throw new Error('This location opted out.')
+      Object.assign(p,fields)
+      save(s)
+    },
     async activities() { return load().activities || [] },
     async recordActivity(prospect, history, entry) {
       const s = load()
@@ -163,6 +180,11 @@ export function previewStore(): Store {
       const current = rows.filter(a => a.prospect_id === p.id).reverse()
       if (p.status !== prospect.status || sequence(current) !== sequence(history)) throw new Error('History changed. Refresh before trying again.')
       validateEntry(p,current,entry)
+      if (['approved','outbound','reply','hold','scheduled','drop'].includes(entry.kind) &&
+          !['won','not_a_fit'].includes(p.status) && s.prospects.some(other => other.id !== p.id &&
+            other.google_place_id === p.google_place_id && ['queued','contacted'].includes(other.status))) {
+        throw new Error('Another kitchen is already working with this location.')
+      }
       if (entry.order_ref && rows.some(a => a.order_ref?.trim().toLowerCase() === entry.order_ref?.trim().toLowerCase())) throw new Error('That order is already recorded.')
       if (entry.source_key && rows.some(a => a.source_key === entry.source_key)) throw new Error('This message is already recorded.')
       rows.push({ ...entry, id: id(), prospect_id: p.id, seq: sequence(rows) + 1 })

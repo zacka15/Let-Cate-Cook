@@ -6,7 +6,7 @@ import { clearPreview, store, type Prospect, type Research, type Restaurant } fr
 import { canRecordStatus, planTerritory, type Recommendation } from './strategy'
 import { mergeResearch, verificationState, panelOnly } from './contactPolicy'
 import { BUYERS, GROUPS, currentEvidence, fitScore, groupOf, prospectBrief, prospectPlan } from './buyers'
-import { SAMPLE_RESTAURANT, sampleProspects } from './fixtures'
+import { loadSampleKitchens, sampleRouting } from './demo'
 import { specialties } from '../server/buyer-segments.mjs'
 import { standardBuyerCount } from './buyers'
 import { SalesDesk } from './SalesDesk'
@@ -61,16 +61,26 @@ function SignIn() {
   </form>
 }
 
-function PreviewBar({ onSample, onCleared, onCode, needsCode }: { onSample: () => void; onCleared: () => void; onCode: () => void; needsCode: boolean }) {
+function PreviewBar({ onSample, onCleared, onCode, needsCode }: { onSample: (both: boolean) => Promise<void>; onCleared: () => void; onCode: () => void; needsCode: boolean }) {
   const [code, setCode] = useState(''); const hasCode = !needsCode
+  const [loading,setLoading] = useState(false)
+  const [error,setError] = useState('')
+  async function open(both: boolean) {
+    setLoading(true);setError('')
+    try { await onSample(both) }
+    catch { setError('Could not load the samples. Check browser storage and try again.') }
+    finally { setLoading(false) }
+  }
   return <div className="card preview">
-    <div><strong>Preview mode.</strong> Everything you add is saved in this browser only. Nothing is sent to anyone, and nothing touches Cate's database.</div>
+    <div><strong>Preview mode.</strong> Try two fictional kitchens with shared buyers, tastings and orders. Changes stay in this browser. No messages are sent.</div>
+    {error && <p role="alert" className="error">{error}</p>}
     <div className="row-inline">
       {hasCode ? null : <form className="row-inline" onSubmit={e => { e.preventDefault(); betaCode.set(code.trim()); setCode(''); onCode() }}>
         <input type="password" aria-label="Beta access code" placeholder="Beta access code" value={code} onChange={e => setCode(e.target.value)} required />
         <button>Unlock Google Places</button></form>}
-      <button className="chip" onClick={onSample}>Load sample restaurant</button>
-      <button className="link" onClick={() => { if (confirm('Clear everything saved in this browser?')) { clearPreview(); onCleared() } }}>Clear preview data</button>
+      <button disabled={loading} onClick={() => open(true)}>Try two kitchens</button>
+      <button disabled={loading} className="chip" onClick={() => open(false)}>Load sample restaurant</button>
+      <button disabled={loading} className="link" onClick={() => { if (confirm('Clear everything saved in this browser?')) { clearPreview(); onCleared() } }}>Clear preview data</button>
     </div>
   </div>
 }
@@ -92,9 +102,9 @@ function Console() {
   }, [])
   const refreshUsage = useCallback(() => { placesUsage().then(u => { setUsage(u); setNeedsCode(false) }).catch((e: Error) => { setUsage(null); setNeedsCode(/access code/i.test(e.message)) }) }, [])
   useEffect(() => { void load(); refreshUsage() }, [load, refreshUsage])
-  async function loadSample() {
-    const id = await store.addRestaurant(SAMPLE_RESTAURANT)
-    await store.addProspects(sampleProspects(id)); await seedDesk(id); await load(); setSelected(id); setFocus(null)
+  async function loadSample(both: boolean) {
+    const id = await loadSampleKitchens(store,both)
+    await seedDesk(id); await load(); setSelected(id); setFocus(null); showDesk(both)
   }
   if (blocked) return <p className="notice">{blocked}</p>
   const current = restaurants.find(r => r.id === selected)
@@ -182,7 +192,13 @@ function RestaurantDetail({ restaurant: r, onChanged, refreshUsage, onHistory }:
       const rows = await store.prospects(r.id)
       if (revision.current !== current) return
       setProspects(rows)
-      if (preview) return
+      if (preview) {
+        if (r.google_place_id.startsWith('SAMPLE_')) {
+          const [all,locations] = await Promise.all([store.prospects(),store.restaurants()])
+          if (revision.current === current) setPortfolio(sampleRouting(locations,all))
+        }
+        return
+      }
       const checked = await checkPortfolio(r.id, rows)
       if (revision.current === current) setPortfolio(checked)
     } catch (e) {
@@ -190,9 +206,9 @@ function RestaurantDetail({ restaurant: r, onChanged, refreshUsage, onHistory }:
       if (!preview) setCustomerError(true)
       else setError(e instanceof Error ? e.message : 'Could not load prospects.')
     }
-  }, [r.id, preview])
+  }, [r.id, r.google_place_id, preview])
   const { plays, next } = useMemo(() => planTerritory(r, prospects,
-    preview ? () => null : portfolio ? p => portfolio.get(p.id)! : null),
+    portfolio ? p => portfolio.get(p.id) ?? null : preview && !r.google_place_id.startsWith('SAMPLE_') ? () => null : null),
   [portfolio, prospects, preview, r])
 
   function reveal(p: Prospect) {
@@ -274,7 +290,7 @@ function RestaurantDetail({ restaurant: r, onChanged, refreshUsage, onHistory }:
 
     <div className="card">
       <h2>Strategy</h2>
-      {preview ? <p className="hint">Planning preview. Existing buyers and opt-outs can only be checked in Team mode.</p>
+      {preview ? <p className="hint">{sample ? 'Fictional buyers and order history. Open a relationship to inspect its next step.' : 'Planning preview. Real buyers and opt-outs can only be checked in Team mode.'}</p>
         : customerError ? <p className="error" role="alert">Buyer checks failed. Recommendations are paused. <button className="chip" onClick={loadProspects}>Retry checks</button></p>
         : !portfolio ? <p role="status">Checking customers, opt-outs and other restaurants…</p>
         : <p className="hint">Checked customers, opt-outs and other restaurants. <button className="link" onClick={loadProspects}>Refresh checks</button></p>}

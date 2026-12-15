@@ -6,6 +6,35 @@ Let Cate Cook is a sales workspace for a catering operator covering multiple kit
 
 This branch runs separately from the ordering app. Team data lives in `lcc` and `lcc_private`. Use an isolated staging project and existing test logins for Team setup. Preview needs no account.
 
+## Try the two-kitchen demo
+
+Use Node 22 or newer. Run these commands in a fresh directory. You need no credentials to try the fictional data.
+
+```sh
+git clone --branch feat/relationship-follow-ups https://github.com/zacka15/Let-Cate-Cook.git
+cd Let-Cate-Cook
+npm ci
+npm run dev
+```
+
+Open the local URL printed by Vite. Select **Try two kitchens**. This loads 18 fictional relationships across two distinct restaurants.
+
+| What to try | Expected result |
+| --- | --- |
+| **Compare both recommendations** | Harbor Logistics already orders from Olive Street Grill. Juniper Kitchen must review permission before any introduction. Both decisions come from the same routing function used in Team. |
+| **See the full queue** and **Northgate Pediatrics** under Juniper | Review an overdue thank-you. **Approve draft** records a decision without sending email. The other kitchen stays out of the conversation. |
+| **Record activity** and **Paid order** | Use a unique ID, $75.50 of food sales and a different paying company. Link the delivered tasting. The fictional example moves from 1 of 2 to 2 of 2 converted and $540.00 to $615.50 in linked sales. Reload to verify persistence. |
+| **Paused** | An opt-out stops both kitchens. A budget hold is separate from a permanent opt-out. |
+| **Restaurants** | Compare a boxed lunch restaurant with a full-service kitchen. Review buyer fit separately from tasting priority. |
+
+The demo reuses browser storage. Start in a fresh browser profile for the original counts. **Clear preview data** removes all Preview work in that browser for this site.
+
+## What remains to prove
+
+1. Verify account imports, opt-outs and real branch permissions with separate staging users.
+2. Run a small, budgeted research batch and check inbox coverage. Team draft approval pauses on an incomplete mailbox check or an unreviewed reply.
+3. Measure human minutes, missed replies, duplicate contacts, verified buyer coverage and attributable orders per kitchen. The simulated queue test exercises up to 2,500 prospects. Actual operator capacity remains open.
+
 ## Two modes
 
 - **Preview** uses no database. Restaurants and prospects are saved in the tester's browser. Google Places works for anyone with the beta access code, and a counter in Netlify Blobs keeps usage under the free tier. Netlify variables: `GOOGLE_PLACES_API_KEY` and `BETA_ACCESS_CODE`, both **Functions scope only**.

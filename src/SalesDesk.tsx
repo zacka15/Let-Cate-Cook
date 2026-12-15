@@ -18,7 +18,7 @@ function Results({rows, day}: {rows: Task[]; day: string}) {
     <div><span>Due now</span><strong>{rows.filter(t => t.lane === 'due').length}</strong><small>{rows.filter(t => t.lane === 'due' && t.due && t.due < day).length} overdue</small></div>
     <div><span>Tastings converted</span><strong>{m.converted} / {m.drops}</strong><small>{m.rate == null ? 'No deliveries logged' : (m.rate * 100).toFixed(1) + '% of deliveries'}</small></div>
     <div><span>Sales from tastings</span><strong>{money(m.credited)}</strong><small>{money(m.sales)} across all paid orders</small></div>
-    <div><span>Recorded tasting costs</span><strong>{money(m.cost)}</strong><small>{m.missing ? m.missing + ' missing cost' : 'All delivered costs recorded'}</small></div>
+    <div><span>Recorded tasting costs</span><strong>{m.drops === m.missing ? '—' : money(m.cost)}</strong><small>{!m.drops ? 'No deliveries logged' : m.missing ? m.missing + ' of ' + m.drops + ' costs unknown' : 'All delivered costs recorded'}</small></div>
   </div>
 }
 
@@ -127,8 +127,8 @@ function Detail({t,day,busy,record}: {t: Task;day: string;busy: boolean;record:(
         {addresses.map(a => <option key={a}>{a}</option>)}</select></label>
       {person && <p className="small">{person.name} · {person.title}</p>}
       <label>Message<textarea value={copy} rows={7} maxLength={4000} onChange={e => setCopy(e.target.value)}/></label>
-      <button disabled={busy || checking || !copy.trim() || !!pending.length || !!mailError} onClick={() => record({kind:'approved',recipient,note:copy,happened_on:day})}>Approve draft</button>
-      <p className="hint">Saves this version for manual sending. No email goes out.</p>
+      <button disabled={busy || checking || !copy.trim() || !!pending.length || !!mailError || mail?.partial || mail?.checked === 0} onClick={() => record({kind:'approved',recipient,note:copy,happened_on:day})}>Approve draft</button>
+      <p className="hint">{store.mode === 'team' && 'Approval checks the linked inbox and buyer status again. '}Saves this version for manual sending. No email goes out.</p>
     </div> : <p className="hint">A draft becomes available after a published address passes verification. Guessed addresses stay out of the approval queue.</p>)}
     {allowed && <LogForm t={t} day={day} save={record} busy={busy}/>}
     <h3>Relationship history</h3>
@@ -208,6 +208,12 @@ export function SalesDesk({restaurants,focus}: {restaurants:Restaurant[];focus:s
     {data && <>
       {data.warnings.length > 0 && <p className="notice" role="alert">Buyer checks failed for {data.warnings.join(', ')}. Outreach is paused there.</p>}
       <Results rows={rows} day={day}/>
+      {store.mode === 'preview' && !kitchen && restaurants.some(r => r.google_place_id === 'SAMPLE_millbrook_olive') &&
+        <p className="notice">Harbor Logistics already orders from one kitchen.{' '}
+          <button className="link" onClick={() => {setSearch(search === 'Harbor Logistics' ? '' : 'Harbor Logistics');setFilter('all');setActive(null)}}>
+            {search === 'Harbor Logistics' ? 'See the full queue' : 'Compare both recommendations'}
+          </button>
+        </p>}
       <p className="hint">{store.mode === 'preview' ? 'Practice data in this browser. ' : ''}All logged activity for the selected restaurants. Each delivered tasting counts once. Only explicitly linked orders count toward sales from tastings.</p>
       <div className="sales-filter">
         {(Object.keys(lanes) as Filter[]).map(k => <button className={'chip' + (k===filter?' active':'')} key={k} aria-pressed={k===filter} onClick={() => {setFilter(k);setActive(null)}}>

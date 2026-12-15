@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import {createServer} from 'vite'
 
 // Load the real TypeScript used by the browser without a network listener.
-const vite=await createServer({configFile:false,appType:'custom',server:{middlewareMode:true,watch:null,hmr:false},optimizeDeps:{noDiscovery:true}})
+const vite=await createServer({configFile:false,appType:'custom',server:{middlewareMode:true,watch:null,hmr:false,ws:false},optimizeDeps:{noDiscovery:true}})
 after(()=>vite.close())
 const {planTerritory,canRecordStatus}=await vite.ssrLoadModule('/src/strategy.ts')
 const {prospectBrief,prospectPlan,fitScore}=await vite.ssrLoadModule('/src/buyers.ts')

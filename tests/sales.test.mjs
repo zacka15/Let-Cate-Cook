@@ -2,7 +2,7 @@ import {test,after} from 'node:test'
 import assert from 'node:assert/strict'
 import {createServer} from 'vite'
 
-const vite=await createServer({configFile:false,appType:'custom',server:{middlewareMode:true,watch:null,hmr:false},optimizeDeps:{noDiscovery:true}})
+const vite=await createServer({configFile:false,appType:'custom',server:{middlewareMode:true,watch:null,hmr:false,ws:false},optimizeDeps:{noDiscovery:true}})
 after(()=>vite.close())
 const {outcomes,cents,plus,tasks,byPriority,draftFor,eligibleRecipients,validateEntry}=await vite.ssrLoadModule('/src/sales.ts')
 const {sampleProspects,SAMPLE_RESTAURANT}=await vite.ssrLoadModule('/src/fixtures.ts')
@@ -70,7 +70,8 @@ test('log validation rejects malformed dollars, invalid order IDs, future events
  assert.equal(cents(''),null)
  for(const x of ['-1','1.005','Infinity','1e3'])assert.throws(()=>cents(x))
  const drop=event('drop',8)
- const paid=event('order',9,{order_ref:'one',sample_id:drop.id,amount_cents:1})
+ const paid=event('order',9,{order_ref:'one',sample_id:drop.id,amount_cents:1,contact_name:'Event organizer'})
+ for(const contact_name of [undefined,null,'  '])assert.throws(()=>validateEntry(buyer,[drop],{...paid,contact_name},day),/paying organizer/)
  for(const fields of [{order_ref:' '},{happened_on:'2026-12-16'},{happened_on:'2026-02-30'},{amount_cents:0},{sample_id:'bad'},{happened_on:'2025-01-01'}]){
   assert.throws(()=>validateEntry(buyer,[drop],{...paid,...fields},day))
  }
@@ -91,7 +92,7 @@ test('preview persists the ledger, rejects stale tabs, real leads and duplicate 
   await s.recordActivity(p,[],drop)
   await assert.rejects(s.recordActivity(p,[],drop),/changed/)
   const history=await previewStore().activities()
-  const paid={kind:'order',happened_on:'2025-01-02',order_ref:'one',sample_id:history[0].id,amount_cents:12345}
+  const paid={kind:'order',happened_on:'2025-01-02',order_ref:'one',sample_id:history[0].id,amount_cents:12345,contact_name:'Other organizer'}
   await s.recordActivity((await s.prospects(id))[0],history,paid)
   const won=(await s.prospects(id))[0]
   assert.equal(won.status,'won')

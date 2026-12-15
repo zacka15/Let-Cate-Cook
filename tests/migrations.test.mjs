@@ -185,6 +185,7 @@ test('history is team-only, append-only, versioned, and credits orders to the ri
  await log(a,{kind:'resume'})
  const sample_id=await log(a,{kind:'drop',amount_cents:2250})
  const paid={kind:'order',sample_id,amount_cents:110000,order_ref:'ABC-1',contact_name:'Different organizer'}
+ for(const contact_name of [null,'   ','\t'])await assert.rejects(log(a,{...paid,contact_name}),/lcc_order_requires_payer/)
  await assert.rejects(log(b,paid),/tasting/)
  await assert.rejects(log(a,{...paid,happened_on:'2025-11-09'}),/tasting/)
  await assert.rejects(log(a,{...paid,amount_cents:-1}),/check constraint/)

@@ -23,12 +23,16 @@ export function blobReserve(store,caps,{now=()=>new Date(),attempts=8}={}){
 
 export async function usageThisMonth(store,now=new Date()){
  const month=billingMonth(now),out={}
- for(const sku of ['nearby_pro','details_enterprise','text_pro','reoon']){const v=await store.get(`${month}/${sku}`,{type:'json',consistency:'strong'});out[sku]=Number.isInteger(v?.used)?v.used:0}
+ for(const sku of ['nearby_pro','details_enterprise','text_pro','reoon']){
+  out[sku]=await readCount(store,month+'/'+sku)
+ }
  return out
 }
 
-export async function reoonUsage(store){
- const data=await store.get(billingMonth()+'/reoon',{type:'json',consistency:'strong'})
+export const reoonUsage=store=>readCount(store,billingMonth()+'/reoon')
+
+async function readCount(store,key){
+ const data=await store.get(key,{type:'json',consistency:'strong'})
  if(data==null)return 0
  if(!Number.isSafeInteger(data.used)||data.used<0)throw new PlacesError('unavailable','Usage counter is unavailable.')
  return data.used

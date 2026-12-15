@@ -2,10 +2,11 @@ import {test, after} from 'node:test'
 import assert from 'node:assert/strict'
 import {createServer} from 'vite'
 import {checkInbox} from '../server/buyer-inbox.mjs'
-const vite=await createServer({configFile:false,appType:'custom',server:{middlewareMode:true,watch:null,hmr:false},optimizeDeps:{noDiscovery:true}})
+const vite=await createServer({configFile:false,appType:'custom',server:{middlewareMode:true,watch:null,hmr:false,ws:false},optimizeDeps:{noDiscovery:true}})
 after(()=>vite.close())
-const {researchBatch,candidateAddress,loadDesk,seedDesk,saveActivity}=await vite.ssrLoadModule('/src/deskData.ts')
+const {researchBatch,candidateAddress,loadDesk,seedDesk,saveActivity,checkBeforeApproval}=await vite.ssrLoadModule('/src/deskData.ts')
 const {SAMPLE_RESTAURANT,sampleProspects}=await vite.ssrLoadModule('/src/fixtures.ts')
+const {loadSampleKitchens}=await vite.ssrLoadModule('/src/demo.ts')
 const {today,draftFor,outcomes}=await vite.ssrLoadModule('/src/sales.ts')
 const {store}=await vite.ssrLoadModule('/src/store.ts')
 const email='host@example.org'
@@ -22,6 +23,83 @@ function mockServices({routes=['new','new'],result={email,status:'safe',safe:tru
  return {api,calls,saved}
 }
 const signal=new AbortController().signal
+test('two synthetic kitchens share real decision rules and preserve changes across reopening the demo',async()=>{
+ const data=new Map(), prop=Object.getOwnPropertyDescriptor(globalThis,'localStorage')
+ Object.defineProperty(globalThis,'localStorage',{configurable:true,value:{getItem:k=>data.get(k),setItem:(k,v)=>data.set(k,v)}})
+ try {
+  await assert.rejects(loadSampleKitchens({mode:'team'},true),/Preview/)
+  const juniper=await loadSampleKitchens(store,true)
+  await seedDesk(juniper)
+  await store.updateRestaurant(juniper,{price_tier:'20_to_45'})
+  await loadSampleKitchens(store,true)
+  await seedDesk(juniper)
+  const restaurants=await store.restaurants()
+  assert.equal(restaurants.length,2)
+  assert.equal(restaurants.find(r=>r.id===juniper).price_tier,'20_to_45')
+  const {rows,warnings}=await loadDesk(restaurants,today(),signal,store,()=>{throw new Error('Unexpected lookup')})
+  assert.deepEqual(warnings,[])
+  assert.equal(rows.length,18)
+  const at=(name,first)=>rows.find(t=>t.prospect.name===name&&(t.restaurant.id===juniper)===first)
+  assert.equal(at('Harbor Logistics',false).label,'Repeat buyer review')
+  assert.equal(at('Harbor Logistics',true).decision.route,'network')
+  assert.equal(at('Harbor Logistics',true).draft,null)
+  assert.equal(at('Millbrook Family Dental',false).label,'Second order review')
+  assert.equal(at('Millbrook High School',false).label,'Reactivation review')
+  assert.equal(at('Northgate Pediatrics',false).decision.route,'reserved')
+  assert.equal(at('Northgate Pediatrics',true).draft,'thanks')
+  for(const first of [true,false])assert.equal(at('Valley Regional Hospital',first).label,'Do not contact')
+  assert.equal(outcomes(rows.flatMap(t=>t.history)).credited,54000)
+  assert.equal(outcomes(rows.flatMap(t=>t.history)).rate,0.5)
+  const reserved=at('Northgate Pediatrics',false)
+  await assert.rejects(store.recordActivity(reserved.prospect,[],{kind:'drop',happened_on:today()}),/Another kitchen/)
+  const host=at('Northgate Pediatrics',true)
+  await store.recordActivity(host.prospect,host.history,{kind:'opt_out',happened_on:today()})
+  await assert.rejects(store.updateProspect(reserved.prospect.id,{status:'new'},'not_a_fit'),/opted out/)
+  await store.addProspects(sampleProspects('later-kitchen').slice(2,3))
+  assert.equal((await store.prospects('later-kitchen'))[0].status,'not_a_fit')
+ } finally { if(prop)Object.defineProperty(globalThis,'localStorage',prop);else delete globalThis.localStorage }
+})
+
+for(const count of [25,50,100])test('portfolio queue checks all '+count+' kitchens in one lookup and isolates holds',async()=>{
+ const restaurants=Array.from({length:count},(_,i)=>({...SAMPLE_RESTAURANT,id:'k'+i,service_types:['drop_off'],price_tier:'under_20'}))
+ const prospects=restaurants.flatMap(({id})=>Array.from({length:25},(_,i)=>({
+  ...sampleProspects(id)[i%12],id:id+'-'+i,google_place_id:'place'+id+'-'+i,status:'new',
+ })))
+ const source={mode:'team',prospects:async()=>prospects,activities:async()=>[]}
+ let calls=0
+ const {rows,warnings}=await loadDesk(restaurants,today(),signal,source,async(k,ps)=>{
+  assert.equal(k,null);assert.equal(ps.length,25*count);calls++
+  return new Map(ps.map((p,i)=>[p.id,{rank:i,route:['blocked','network','reserved','reorder'][i%25]||'new'}]))
+ })
+ assert.equal(calls,1)
+ assert.deepEqual(warnings,[])
+ assert.equal(new Set(rows.map(t=>t.prospect.id)).size,count*25)
+ assert.equal(rows.filter(r=>r.label==='Do not contact').length,count)
+ assert.equal(rows.filter(r=>r.lane==='retain').length,count)
+ assert.ok(rows.every(r=>r.decision.route==='new'||!r.draft))
+ assert.ok(rows.some(r=>r.draft))
+})
+test('a failed portfolio lookup removes drafts across all kitchens',async()=>{
+ const restaurants=[{...SAMPLE_RESTAURANT,id:'k',service_types:[]}]
+ const source={mode:'team',prospects:async()=>[{...sampleProspects('k')[0],id:'x',status:'new'}],activities:async()=>[]}
+ const {rows,warnings}=await loadDesk(restaurants,today(),signal,source,async()=>{throw new Error('offline')})
+ assert.deepEqual(warnings,['the portfolio'])
+ assert.equal(rows[0].draft,null)
+ assert.equal(rows[0].lane,'review')
+})
+test('approval rechecks incoming mail and stops for new replies, partial coverage or unavailable mail',async()=>{
+ const research={...found,verified:{[email]:{status:'safe',safe:true}}}
+ const task={...row,prospect:{...row.prospect,research},history:[]}
+ const clear={matches:[],checked:1,partial:false}
+ const reply={...clear,matches:[{key:'incoming-1'}]}
+ await checkBeforeApproval(task,async(k,p)=>{assert.equal(k,'kitchen');assert.equal(p,'buyer');return clear})
+ for(const bad of [null,{...clear,partial:true},{...clear,checked:0},{...clear,matches:null}]) {
+  await assert.rejects(checkBeforeApproval(task,async()=>bad),/incomplete/)
+ }
+ await assert.rejects(checkBeforeApproval(task,async()=>reply),/reply needs review/)
+ await assert.rejects(checkBeforeApproval(task,async()=>{throw new Error('offline')}),/offline/)
+ await checkBeforeApproval({...task,history:[{kind:'reply',source_key:'incoming-1'}]},async()=>reply)
+})
 test('research deduplicates a location, persists first, and checks buyer status again before Reoon',async()=>{
  const s=mockServices()
  const rows=[{...row,lane:'paused'},{...row,lane:'review'},{...row,decision:{route:'reserved'}},row,row]
@@ -94,6 +172,8 @@ test('Cate mailbox uses caller-scoped research and inbound email only, no cross-
  const result=await checkInbox(caller,'r1','k1','p1')
  assert.deepEqual(scope,[['restaurant_id','r1'],['id','p1']])
  assert.deepEqual(result,{matches:[{key:'k1/email:abc/'+received_at,receivedAt:received_at}],checked:1,partial:false})
+ const truncated={schema:s=>s==='lcc'?caller.schema(s):{rpc:async()=>({data:{rows:[],has_more:true}})}}
+ assert.equal((await checkInbox(truncated,'r1','k1','p1')).partial,true)
 })
 test('sample desk loads once, holds a buyer, approves a draft, records outreach and persists conversion across reloads',async()=>{
  const data=new Map(), prop=Object.getOwnPropertyDescriptor(globalThis,'localStorage')

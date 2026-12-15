@@ -4,7 +4,7 @@ import {createServer} from 'vite'
 import {handleGooglePlaces} from '../server/google-places-http.mjs'
 import {blobReserve} from '../server/usage.mjs'
 
-const vite=await createServer({configFile:false,appType:'custom',server:{middlewareMode:true,watch:null,hmr:false},optimizeDeps:{noDiscovery:true}})
+const vite=await createServer({configFile:false,appType:'custom',server:{middlewareMode:true,watch:null,hmr:false,ws:false},optimizeDeps:{noDiscovery:true}})
 after(()=>vite.close())
 const {verificationState,panelOnly,mergeResearch}=await vite.ssrLoadModule('/src/contactPolicy.ts')
 const email='organizer@example.org', placeId='ChIJsamplebuyer001'
