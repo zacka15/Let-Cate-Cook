@@ -146,11 +146,20 @@ export async function researchProspect({placeId},{apiKey,fetch=globalThis.fetch,
  const found=extractContacts(pages,domain)
  if(phone&&!found.phones.includes(phone))found.phones.unshift(phone)
  const pattern=emailPattern(found.emails,domain)
- const people=found.people.map(p=>{
-  const parts=p.name.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^a-z ]/g,'').split(' ').filter(Boolean)
-  const first=parts[0]||'',last=parts[parts.length-1]||''
-  const listed=found.emails.find(e=>{const local=e.email.split('@')[0];return e.onDomain&&!e.role&&first&&last&&((local.includes(last)&&local.startsWith(first[0]))||local===first||local.startsWith(first+'.'))})
-  return {...p,email:listed?.email||null,guesses:listed?[]:candidateEmails(p.name,domain,pattern)}
+ // Never assign one person's published address to somebody sharing a
+ // first name or initial. Mailbox verification cannot establish ownership.
+ const published=new Set(found.emails.map(e=>e.email))
+ const matches=found.people.map(person=>{
+  const parts=person.name.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^a-z ]/g,'').split(' ').filter(Boolean)
+  if(parts.length<2)return []
+  const first=parts[0],last=parts.at(-1)
+  const locals=new Set([first+'.'+last,first+'_'+last,first+last,first[0]+last])
+  return found.emails.filter(e=>e.onDomain&&!e.role&&locals.has(e.email.split('@')[0]))
+ })
+ const people=found.people.map((p,i)=>{
+  const listed=matches[i].find(e=>matches.filter(row=>row.includes(e)).length===1)
+  const guesses=listed?[]:candidateEmails(p.name,domain,pattern).filter(email=>!published.has(email))
+  return {...p,email:listed?.email||null,guesses}
  })
  return {website:home?.url||website,phone,domain,pages:pages.map(p=>p.url),emails:found.emails,phones:found.phones,people,pattern,
   assessment:assessOrganization({pages,people,website,name:details.displayName?.text||'',address:typeof details.formattedAddress==='string'?details.formattedAddress:''}),
@@ -167,6 +176,8 @@ export async function verifyEmail(email,{reoonKey,fetch=globalThis.fetch,reserve
  catch{return {email,status:'pending',safe:false,note:'Reoon is still checking. Try again in a minute.'}}
  if(!r.ok)throw new PlacesError('unavailable','Reoon did not accept the request. Check the key and credits.')
  const j=await r.json().catch(()=>({}))
+ if(j?.email!=null&&(typeof j.email!=='string'||j.email.trim().toLowerCase()!==email.toLowerCase()))
+  throw new PlacesError('unavailable','The verifier returned a different address. Check again.')
  const status=['safe','invalid','disabled','disposable','inbox_full','catch_all','role_account','spamtrap','unknown'].includes(j.status)?j.status:'unknown'
  return {email,status,safe:status==='safe'&&j.is_safe_to_send===true,score:Number.isFinite(j.overall_score)?j.overall_score:null}
 }

@@ -18,6 +18,7 @@ const devStore = {
 export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, process.cwd(), ['VITE_', 'SUPABASE_', 'GOOGLE_', 'CATE_', 'BETA_', 'REOON_'])
   return {
+    build: { rollupOptions: { input: { index: 'index.html', cook: 'cook/index.html' } } },
     plugins: [react(), {
       name: 'local-api',
       configureServer(server) {

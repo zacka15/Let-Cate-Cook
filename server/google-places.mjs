@@ -42,7 +42,9 @@ export const BUYER_TYPES=[
  {key:'event_venue',query:'event venue',type:'event_venue',segment:'partner'},
  {key:'athletics',query:'sports club team',type:'sports_club',segment:'school'},
 ]
-export const BUYER_KEYS=BUYER_TYPES.map(b=>b.key)
+const standardKeys=BUYER_TYPES.map(b=>b.key)
+const ownerTypes=[{key:'wedding_venue',query:'wedding venue',type:'wedding_venue',segment:'partner'}]
+export const BUYER_KEYS=[...standardKeys,...ownerTypes.map(b=>b.key)]
 const METERS_PER_MILE=1609.344
 const placeIdPattern=/^[A-Za-z0-9_-]{10,300}$/
 
@@ -86,7 +88,7 @@ export async function findRestaurants(query,{apiKey,fetch=globalThis.fetch,reser
  const q=typeof query==='string'?query.trim():''
  if(q.length<2||q.length>120)throw new PlacesError('invalid','Type at least two characters of the restaurant name.')
  const body=await call(`${PLACES_ORIGIN}/v1/places:searchText`,{method:'POST',headers:{'Content-Type':'application/json','X-Goog-Api-Key':apiKey,'X-Goog-FieldMask':FIND_FIELDS},
-  body:JSON.stringify({textQuery:q,pageSize:5,locationBias:{circle:{center:near,radius:50000}}})},{fetch,reserve,sku:'text_pro'})
+  body:JSON.stringify({textQuery:q,pageSize:5,...(/^\+1 \d{10}$/.test(q)?{regionCode:'US'}:{locationBias:{circle:{center:near,radius:50000}}})})},{fetch,reserve,sku:'text_pro'})
  const places=Array.isArray(body?.places)?body.places:[]
  return {matches:places.filter(x=>typeof x?.id==='string'&&placeIdPattern.test(x.id)).slice(0,5).map(x=>({placeId:x.id,name:text(x.displayName?.text,200),address:text(x.formattedAddress),primaryType:text(x.primaryType,80)}))}
 }
@@ -142,7 +144,7 @@ export async function searchNearbyOrganizations({center,radiusMiles,segments=SEG
 // Territory search: one Text Search per buyer type, restricted to the box around the
 // radius and ranked by relevance, so results spread across the area instead of
 // bunching next to the restaurant. Places outside the circle are dropped.
-export async function searchTerritory({center,radiusMiles,buyerTypes=BUYER_KEYS},{apiKey,fetch=globalThis.fetch,reserve}){
+export async function searchTerritory({center,radiusMiles,buyerTypes=standardKeys},{apiKey,fetch=globalThis.fetch,reserve}){
  const origin=point(center)
  if(!origin)throw new PlacesError('invalid','A valid restaurant location is required.')
  if(!Number.isFinite(radiusMiles)||radiusMiles<=0||radiusMiles>30)throw new PlacesError('invalid','Radius must be more than 0 and at most 30 miles.')
@@ -150,7 +152,7 @@ export async function searchTerritory({center,radiusMiles,buyerTypes=BUYER_KEYS}
  const dLat=radiusMiles/69.0,dLng=radiusMiles/(69.0*Math.max(0.2,Math.cos(origin.latitude*Math.PI/180)))
  const rectangle={low:{latitude:origin.latitude-dLat,longitude:origin.longitude-dLng},high:{latitude:origin.latitude+dLat,longitude:origin.longitude+dLng}}
  const found=new Map(),warnings=[]
- for(const buyer of BUYER_TYPES.filter(b=>buyerTypes.includes(b.key))){
+ for(const buyer of [...ownerTypes,...BUYER_TYPES].filter(b=>buyerTypes.includes(b.key))){
   let body
   try{
    body=await call(`${PLACES_ORIGIN}/v1/places:searchText`,{method:'POST',headers:{'Content-Type':'application/json','X-Goog-Api-Key':apiKey,'X-Goog-FieldMask':NEARBY_FIELDS},

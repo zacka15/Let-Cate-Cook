@@ -35,8 +35,9 @@ async function call<T>(body: unknown): Promise<T> {
   } else {
     if (betaCode.get()) headers['X-Beta-Code'] = betaCode.get()
   }
-  const response = await fetch('/api/places', { method: 'POST', headers, body: JSON.stringify(body) })
-  const result = await response.json().catch(() => ({}))
+  const response = await fetch('/api/places', { method: 'POST', headers, body: JSON.stringify(body), signal: AbortSignal.timeout(30000) })
+  const result = await response.json().catch(() => null)
+  if (!result || typeof result !== 'object') throw new Error('The search service could not respond. Please try again.')
   if (response.status === 401 && !configured) betaCode.clear()
   if (!response.ok) throw new Error(result.error || 'Google Places search failed')
   return result as T
@@ -47,8 +48,8 @@ export const findRestaurants = (query: string) => call<{ matches: PlaceMatch[] }
 export const lookupRestaurant = (placeId: string) => call<{ restaurant: PlaceRestaurant }>({ action: 'restaurant', placeId })
 export const searchNearby = (center: Point, radiusMiles: number) =>
   call<NearbyResult>({ action: 'nearby', latitude: center.latitude, longitude: center.longitude, radiusMiles })
-export const searchTerritory = (center: Point, radiusMiles: number) =>
-  call<TerritoryResult>({ action: 'territory', latitude: center.latitude, longitude: center.longitude, radiusMiles })
+export const searchTerritory = (center: Point, radiusMiles: number, buyerTypes?: string[]) =>
+  call<TerritoryResult>({ action: 'territory', latitude: center.latitude, longitude: center.longitude, radiusMiles, buyerTypes })
 export const placesUsage = () => call<Usage>({ action: 'usage' })
 export const researchProspect = (placeId: string) => call<Research>({ action: 'research', placeId })
 export const verifyEmail = (email: string) => call<{ email: string; status: string; safe: boolean; score?: number | null; note?: string }>({ action: 'verify', email })

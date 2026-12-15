@@ -6,9 +6,18 @@
 
 1. Read the latest `AGENTS.md` on the branch you are working on. Check `git status -sb` and `git log -5 --oneline`. Preserve work in progress.
 2. Check which version you have below. Verify relevant code and tests before relying on a status claim. Flag discrepancies and correct the handoff.
-3. Use the current request to choose the task. If asked to continue without further direction, start with the first unverified step under **Next work**.
+3. Use the current request to choose the task. If asked to continue without further direction, prioritize the public restaurant experience on main.
 
-## What we are building
+## Restaurant preview on main
+
+Start at https://letcatecook.netlify.app/cook/ on the production domain. The original beta remains at the root with a link to this page. Netlify builds main. Check the deployed page before claiming live verification.
+
+- Edit `src/cook/main.tsx` for the page, `src/cook/plan.ts` for fit, outreach and tasting rules, and `src/cook/style.css` for presentation. Build entries are in `vite.config.ts`.
+- Google Places finds a restaurant by US phone or name. Confirm the location and adjust format, price, event capability and radius. Search only the suggested buyer groups. One lead per available group is highlighted first. Look up public sources for up to three matches. Reoon checks a published address on demand. No sending or private order imports in the preview.
+- `src/places.ts` calls `/api/places`. Keys stay on the server. Use Node 22, `npm ci`, `npm run dev` and open /cook/. Run `npm test`, `npm run build` and `npm run lint`. The initial preview build and 62 tests passed locally. Confirm the live restaurant, radius, contact source and Reoon response separately.
+- The earlier operator prototype is backed up on GitHub in `feat/relationship-follow-ups` at `b1576ba`. Keep it separate. Do not merge the Sales Desk into the restaurant experience. The older priorities below are historical context for that branch only.
+
+## Historical operator context
 
 Let Cate Cook is the catering sales workflow for Cate. One relationship manager should be able to serve many independent restaurants, connecting organizers, kitchens and the ordering platform. A useful result tells the operator **who to work with, why this restaurant fits, what to do next and whether it led to paid business**.
 
@@ -26,18 +35,7 @@ The sales founder owns buyer relationships, tasting coordination and evidence fr
 
 Online orders can replace existing calls. Measure incremental business separately. A future buyer account could enable introductions across kitchens with permission. A prior order alone grants no such permission.
 
-## Which version is here?
-
-| Checkpoint | Evidence |
-| --- | --- |
-| GitHub `zacka15/Let-Cate-Cook` `main` at `c833d37` | Restaurant setup, territory discovery, website assessment and individual prospect research (`f58947d`), plus PR #2, Team research and email verification (1 of 12), merged December 15. The local branch is based on `f58947d`: reconcile its Team fixes with PR #2 in a pull request, not by stacking patches. |
-| Local `feat/relationship-follow-ups` through `e714caa` | Includes Team fixes and the sales desk. Look for `src/SalesDesk.tsx`, `src/deskData.ts` and the sales history migration. The cumulative code patch is named `Let-Cate-Cook-Critical-Fixes.patch`. |
-| Local verification | 96 tests passed using fixtures, mocked providers and PGlite. TypeScript, Vite build, lint and desktop and mobile preview checks passed. |
-| Staging and production | Live integrations, deployment and portfolio capacity remain unverified. A documentation commit does not ship the application. |
-
-If the sales desk files are missing, obtain the feature branch or cumulative patch before resuming that work. Never apply the earlier Team patch on top of the cumulative patch.
-
-## How decisions work
+## How decisions work on the separate feature branch
 
 1. **Classify the kitchen.** Current lookup accepts a name or Google Place ID. Confirm branch, service style, price tier, delivery radius and capacity. Phone-only lookup is a goal. An office lunch and a formal event need different buyer profiles.
 2. **Use purchase history.** Cate handles Toast onboarding. This app reads account summaries. One-time, repeat and explicitly churned buyers need different follow-ups. Review ambiguous names, aliases and departments without merging them automatically.
@@ -68,7 +66,7 @@ If the sales desk files are missing, obtain the feature branch or cumulative pat
 
 Use Node 22 or newer. Run `npm ci` on a fresh checkout, then `npm run dev`. Load the sample restaurant and select **Sales desk** on the feature branch. Run `npm test`, `npm run build` and `npm run lint -- --max-warnings 0` to verify changes.
 
-## Next work
+## Deferred work for the operator branch
 
 1. **Verify Team staging first.** Check active claims and branch mappings. Compare migration history with the three ordered migrations in the feature branch. The history table must exist before the updated buyer handler runs. Use isolated staging and existing test logins. Verify two kitchens, two authorized operators, an unrelated user, a stale save and an opt-out.
 2. **Reconcile the pilots privately.** Compare imported accounts and known paid orders against the source records. Test a referral with different host and payer, an unknown cost, a repeat order and an ambiguous match. Verify the mailbox contract and a budgeted provider call with authorization.

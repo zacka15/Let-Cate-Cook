@@ -61,7 +61,7 @@ function SignIn() {
 function PreviewBar({ onSample, onCleared, onCode, needsCode }: { onSample: () => void; onCleared: () => void; onCode: () => void; needsCode: boolean }) {
   const [code, setCode] = useState(''); const hasCode = !needsCode
   return <div className="card preview">
-    <div><strong>Preview mode.</strong> Everything you add is saved in this browser only. Nothing is sent to anyone, and nothing touches Cate's database.</div>
+    <div><a href="/cook/" style={{display:'inline-block',background:'#164839',color:'#fff',padding:'9px 14px',borderRadius:8,fontWeight:700,textDecoration:'none',marginRight:12}}>Try the new restaurant preview →</a> Preview mode. Changes stay in this browser.</div>
     <div className="row-inline">
       {hasCode ? null : <form className="row-inline" onSubmit={e => { e.preventDefault(); betaCode.set(code.trim()); setCode(''); onCode() }}>
         <input type="password" aria-label="Beta access code" placeholder="Beta access code" value={code} onChange={e => setCode(e.target.value)} required />

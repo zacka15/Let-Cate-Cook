@@ -3,6 +3,20 @@ import assert from 'node:assert/strict'
 import {assertPublicUrl,extractContacts,emailPattern,candidateEmails,researchProspect,verifyEmail} from '../server/research.mjs'
 
 const publicDns=async()=>[{address:'93.184.215.14',family:4}]
+
+test('a shared first name or ambiguous initial cannot assign the wrong published email',async()=>{
+ const html='<p>Jenna Park, Office Manager</p><p>Jenna Reed, Events Coordinator</p><p>Jacob Park, Managing Partner</p><p>jenna.reed@firm.test jpark@firm.test</p>'
+ const fetch=async url=>String(url).startsWith('https://places.googleapis.com')
+  ?Response.json({websiteUri:'https://firm.test/'})
+  :new Response(html,{headers:{'content-type':'text/html'}})
+ const {people}=await researchProspect({placeId:'ChIJfictional0023'},{apiKey:'k',fetch,lookup:publicDns,reserve:async()=>true})
+ assert.equal(people.length,3)
+ assert.equal(people.find(p=>p.name==='Jenna Reed').email,'jenna.reed@firm.test')
+ for(const p of people.filter(p=>p.name.endsWith('Park'))){
+  assert.equal(p.email,null)
+  assert.ok(!p.guesses.includes('jpark@firm.test'))
+ }
+})
 test('only public websites can be read',async()=>{
  await assertPublicUrl('https://firm.example.com/',{lookup:publicDns})
  for(const bad of ['file:///etc/passwd','http://localhost/','http://127.0.0.1/','https://user:pw@firm.example.com/','https://firm.example.com:8443/'])await assert.rejects(assertPublicUrl(bad,{lookup:publicDns}))
