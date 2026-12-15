@@ -1,13 +1,16 @@
-import { Fragment, useCallback, useEffect, useState, type FormEvent, type ReactNode } from 'react'
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import type { Session } from '@supabase/supabase-js'
 import { configured, supabase } from './supabase'
-import { betaCode, cateCustomers, findRestaurants, lookupRestaurant, placesUsage, researchProspect, searchTerritory, verifyEmail, type CateCustomer, type PlaceMatch, type Usage } from './places'
-import { matchCustomer } from '../server/customer-keys.mjs'
+import { betaCode, checkPortfolio, findRestaurants, lookupRestaurant, placesUsage, researchProspect, searchTerritory, verifyEmail, type PlaceMatch, type Portfolio, type Usage } from './places'
 import { clearPreview, store, type Prospect, type Research, type Restaurant } from './store'
+import { canRecordStatus, planTerritory, type Recommendation } from './strategy'
 import { mergeResearch, verificationState, panelOnly } from './contactPolicy'
-import { buildStrategy } from './strategy'
-import { BUYERS, GROUPS, fitScore, groupOf, prospectBrief, prospectPlan } from './buyers'
+import { BUYERS, GROUPS, currentEvidence, fitScore, groupOf, prospectBrief, prospectPlan } from './buyers'
 import { SAMPLE_RESTAURANT, sampleProspects } from './fixtures'
+import { specialties } from '../server/buyer-segments.mjs'
+import { standardBuyerCount } from './buyers'
+import { SalesDesk } from './SalesDesk'
+import { seedDesk } from './deskData'
 
 const TIERS: Record<string, string> = { under_20: 'Under $20', '20_to_45': '$20–45', over_45: 'Over $45' }
 const SERVICES: Record<string, string> = { drop_off: 'Drop-off', buffet: 'Buffet', boxed: 'Boxed meals', full_service: 'Full service', group_dining: 'Group dining' }
@@ -26,7 +29,7 @@ export default function App() {
   }, [])
   if (!ready) return <Shell><p role="status">Loading…</p></Shell>
   if (configured && !session) return <Shell><SignIn /></Shell>
-  return <Shell signedIn={Boolean(session)}><Console /></Shell>
+  return <Shell signedIn={Boolean(session)}><Console key={session?.user.id} /></Shell>
 }
 
 function Shell({ children, signedIn }: { children: ReactNode; signedIn?: boolean }) {
@@ -73,6 +76,13 @@ function PreviewBar({ onSample, onCleared, onCode, needsCode }: { onSample: () =
 }
 
 function Console() {
+  const [desk, setDesk] = useState(() => window.location.hash === '#sales-desk')
+  function showDesk(value: boolean) {
+    setDesk(value)
+    window.history.replaceState(null, '', window.location.pathname + window.location.search + (value ? '#sales-desk' : ''))
+    window.scrollTo(0,0)
+  }
+  const [focus, setFocus] = useState<string | null>(null)
   const [restaurants, setRestaurants] = useState<Restaurant[]>([])
   const [selected, setSelected] = useState<string | null>(null)
   const [blocked, setBlocked] = useState(''); const [usage, setUsage] = useState<Usage | null>(null); const [needsCode, setNeedsCode] = useState(false)
@@ -84,13 +94,17 @@ function Console() {
   useEffect(() => { void load(); refreshUsage() }, [load, refreshUsage])
   async function loadSample() {
     const id = await store.addRestaurant(SAMPLE_RESTAURANT)
-    await store.addProspects(sampleProspects(id)); await load(); setSelected(id)
+    await store.addProspects(sampleProspects(id)); await seedDesk(id); await load(); setSelected(id); setFocus(null)
   }
   if (blocked) return <p className="notice">{blocked}</p>
   const current = restaurants.find(r => r.id === selected)
   return <>
     {store.mode === 'preview' && <PreviewBar needsCode={needsCode} onSample={loadSample} onCleared={() => { setSelected(null); void load() }} onCode={refreshUsage} />}
-    <div className="grid">
+    <nav aria-label="Workspace" className="sales-tabs">
+      <button aria-pressed={!desk} onClick={() => showDesk(false)}>Restaurants</button>
+      <button aria-pressed={desk} onClick={() => { setFocus(null); showDesk(true) }}>Sales desk</button>
+    </nav>
+    {desk ? <SalesDesk restaurants={restaurants} focus={focus}/> : <div className="grid">
       <section>
         <AddRestaurant onAdded={id => { void load(); setSelected(id); refreshUsage() }} />
         <div className="card">
@@ -102,13 +116,13 @@ function Console() {
             </button></li>)}</ul>
         </div>
         {usage && <div className="card small"><h3>Google Places this month</h3>
-          <p>Restaurant lookups: {usage.usage.details_enterprise} of {usage.caps.details_enterprise}</p>
+          <p>Restaurant and contact lookups: {usage.usage.details_enterprise ?? 0} of {usage.caps.details_enterprise}</p>
           <p>Territory searches: {usage.usage.text_pro ?? 0} of {usage.caps.text_pro ?? 4500}</p>
           <p>Email checks (Reoon): {usage.usage.reoon ?? 0} of {usage.caps.reoon ?? 300}</p>
           <p className="hint">Caps stay under Google's free tier. Calls stop at the cap.</p></div>}
       </section>
-      <section>{current ? <RestaurantDetail key={current.id} restaurant={current} refreshUsage={refreshUsage} onChanged={() => { void load(); refreshUsage() }} /> : <div className="card muted">Pick a restaurant to see its territory and strategy.</div>}</section>
-    </div>
+      <section>{current ? <RestaurantDetail key={current.id} restaurant={current} refreshUsage={refreshUsage} onChanged={() => { void load(); refreshUsage() }} onHistory={id => {setFocus(id);showDesk(true)}} /> : <div className="card muted">Pick a restaurant to see its territory and strategy.</div>}</section>
+    </div>}
   </>
 }
 
@@ -150,29 +164,75 @@ function AddRestaurant({ onAdded }: { onAdded: (id: string) => void }) {
   </form>
 }
 
-function RestaurantDetail({ restaurant: r, onChanged, refreshUsage }: { refreshUsage: () => void; restaurant: Restaurant; onChanged: () => void }) {
+function RestaurantDetail({ restaurant: r, onChanged, refreshUsage, onHistory }: { restaurant: Restaurant; onChanged: () => void; refreshUsage: () => void; onHistory: (id:string) => void }) {
   const [prospects, setProspects] = useState<Prospect[]>([])
   const [radius, setRadius] = useState(10); const [busy, setBusy] = useState(false)
+  const [specialty, setSpecialty] = useState('')
   const [message, setMessage] = useState(''); const [error, setError] = useState('')
   const [filter, setFilter] = useState<number>(30); const [group, setGroup] = useState('all'); const [open, setOpen] = useState<string | null>(null)
-  const loadProspects = useCallback(async () => { setProspects(await store.prospects(r.id)) }, [r.id])
-  // Organizations that already order from a Cate restaurant (team mode only; empty in preview).
-  const [customers, setCustomers] = useState<CateCustomer[]>([])
-  useEffect(() => { cateCustomers().then(x => setCustomers(x.customers)).catch(() => setCustomers([])) }, [])
-  const customerOf = useCallback((p: Prospect) => customers.length ? matchCustomer({ name: p.name, website: p.research?.website }, customers) : null, [customers])
-  useEffect(() => { void loadProspects() }, [loadProspects])
+  const preview = store.mode === 'preview'
+  const revision = useRef(0)
+  const [portfolio, setPortfolio] = useState<Portfolio | null>(null)
+  const [customerError, setCustomerError] = useState(false)
+  const loadProspects = useCallback(async () => {
+    const current = ++revision.current
+    setPortfolio(null)
+    setCustomerError(false)
+    try {
+      const rows = await store.prospects(r.id)
+      if (revision.current !== current) return
+      setProspects(rows)
+      if (preview) return
+      const checked = await checkPortfolio(r.id, rows)
+      if (revision.current === current) setPortfolio(checked)
+    } catch (e) {
+      if (revision.current !== current) return
+      if (!preview) setCustomerError(true)
+      else setError(e instanceof Error ? e.message : 'Could not load prospects.')
+    }
+  }, [r.id, preview])
+  const { plays, next } = useMemo(() => planTerritory(r, prospects,
+    preview ? () => null : portfolio ? p => portfolio.get(p.id)! : null),
+  [portfolio, prospects, preview, r])
+
+  function reveal(p: Prospect) {
+    if (p.distance_miles > filter) setFilter(p.radius_band)
+    if (group !== 'all' && groupOf(p.buyer_type) !== group) setGroup('all')
+    setOpen(p.id)
+    requestAnimationFrame(() => document.getElementById('p-' + p.id)?.scrollIntoView({ behavior: 'smooth', block: 'center' }))
+  }
+  useEffect(() => {
+    const token = revision
+    void loadProspects()
+    return () => { token.current++ }
+  }, [loadProspects])
 
   async function update(fields: Partial<Restaurant>) {
     try { await store.updateRestaurant(r.id, fields); onChanged() } catch (e) { setError(e instanceof Error ? e.message : 'Could not save') }
   }
   async function setStatus(p: Prospect, status: string) {
-    try { await store.updateProspect(p.id, { status }); await loadProspects() } catch (e) { setError(e instanceof Error ? e.message : 'Could not save') }
+    // A status alone cannot prove approval, contact or revenue. Capture
+    // these transitions in history so an old tab cannot erase the next task.
+    if (['queued','contacted','won'].includes(status) || ['queued','contacted','won'].includes(p.status)) {
+      onHistory(p.id)
+      return
+    }
+    if (!canRecordStatus(p, status, next.get(p.id), preview)) return
+    setError('')
+    try {
+      await store.updateProspect(p.id, { status }, p.status)
+      await loadProspects()
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Could not save')
+      if (!preview) await loadProspects()
+    }
   }
   async function find() {
     if (r.latitude == null || r.longitude == null) { setError('No location on file (Google allows keeping it 30 days). Re-add the restaurant by its Place ID to refresh it.'); return }
     setBusy(true); setError(''); setMessage('')
     try {
-      const result = await searchTerritory({ latitude: r.latitude, longitude: r.longitude }, radius)
+      const result = await searchTerritory({ latitude: r.latitude, longitude: r.longitude }, radius,
+        specialty === 'all' ? specialties.map(s => s.key) : specialty ? [specialty] : undefined)
       const now = new Date().toISOString()
       await store.addProspects(result.organizations.map(o => ({
         restaurant_id: r.id, google_place_id: o.placeId, name: o.name, address: o.address || null, google_maps_uri: o.mapsUrl || null,
@@ -189,7 +249,6 @@ function RestaurantDetail({ restaurant: r, onChanged, refreshUsage }: { refreshU
   const groupCounts = Object.fromEntries(GROUPS.map(g => [g.key, inRange.filter(p => groupOf(p.buyer_type) === g.key).length]))
   const shown = inRange.filter(p => group === 'all' || groupOf(p.buyer_type) === group).map(p => ({ ...p, fit: fitScore(r, p) })).sort((a, b) => b.fit.score - a.fit.score)
   const counts = [10, 20, 30].map(m => prospects.filter(p => p.distance_miles <= m).length)
-  const plays = buildStrategy(r, prospects, customerOf)
   const sample = r.google_place_id.startsWith('SAMPLE_')
 
   return <>
@@ -215,21 +274,34 @@ function RestaurantDetail({ restaurant: r, onChanged, refreshUsage }: { refreshU
 
     <div className="card">
       <h2>Strategy</h2>
+      {preview ? <p className="hint">Planning preview. Existing buyers and opt-outs can only be checked in Team mode.</p>
+        : customerError ? <p className="error" role="alert">Buyer checks failed. Recommendations are paused. <button className="chip" onClick={loadProspects}>Retry checks</button></p>
+        : !portfolio ? <p role="status">Checking customers, opt-outs and other restaurants…</p>
+        : <p className="hint">Checked customers, opt-outs and other restaurants. <button className="link" onClick={loadProspects}>Refresh checks</button></p>}
       <div className="plays">{plays.map(play => <div key={play.key} className="play">
         <h3>{play.title} <span className="muted">({play.prospects.length})</span></h3>
         <p className="hint">{play.why}</p>
-        <ul>{play.prospects.map(p => <li key={p.id}><button className="link" onClick={() => { setOpen(p.id); document.getElementById(`p-${p.id}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' }) }}>{p.name}</button> <span className="muted small">{BUYERS[p.buyer_type || '']?.label ?? ''} · {p.distance_miles} mi · fit {p.fit}</span></li>)}
-          {!play.prospects.length && <li className="muted">Run a territory search to fill this in.</li>}</ul>
+        <ul>{play.prospects.map(p => <li key={p.id}>
+          <button className="link" onClick={() => reveal(p)}>{p.name}</button>
+          <span className="muted small"> {BUYERS[p.buyer_type || '']?.label ?? ''} · {p.distance_miles} mi · fit {p.fit}
+            {play.key === 'samples' && <> · sample priority {next.get(p.id)?.samplePoints}</>}
+          </span>
+        </li>)}
+          {!play.prospects.length && <li className="muted">No candidates in this group.</li>}</ul>
       </div>)}</div>
     </div>
 
     <div className="card">
       <h2>Territory</h2>
-      {!sample && <><div className="row-inline">
+      {!sample && <><label>Buyer search
+        <select value={specialty} onChange={e => setSpecialty(e.target.value)} disabled={busy}>
+          <option value="">Standard territory</option><option value="all">All specialty buyers</option>
+          {specialties.map(s => <option key={s.key} value={s.key}>{s.label}</option>)}
+        </select></label><div className="row-inline">
         {[10, 20, 30].map(m => <button key={m} className={m === radius ? 'chip active' : 'chip'} onClick={() => setRadius(m)}>{m} mi</button>)}
         <button onClick={find} disabled={busy}>{busy ? 'Searching…' : 'Find organizations'}</button>
       </div>
-      <p className="hint">Searches {Object.keys(BUYERS).length} buyer types that order catering (offices, law and accounting firms, practices, hospitals, schools, universities, churches, hotels, venues and more) across the whole radius: {Object.keys(BUYERS).length} Google requests, up to 20 best matches each.</p></>}
+      <p className="hint">{specialty === 'all' ? specialties.length + ' Google requests' : specialty ? '1 Google request' : standardBuyerCount + ' Google requests'}, up to 20 matches each. Confirm buyer type and team size before outreach.</p></>}
       {sample && <p className="hint">Sample data. Add a real restaurant by Place ID to search Google.</p>}
       {message && <p role="status">{message}</p>}
       {error && <p className="error" role="alert">{error}</p>}
@@ -241,53 +313,59 @@ function RestaurantDetail({ restaurant: r, onChanged, refreshUsage }: { refreshU
         {GROUPS.map(g => <button key={g.key} className={group === g.key ? 'chip active' : 'chip'} onClick={() => setGroup(g.key)}>{g.label} · {groupCounts[g.key]}</button>)}
       </div>
       <p className="hint">Ranked by fit. Click an organization for the reasoning and a plan for that prospect.</p>
-      <table><thead><tr><th>Organization</th><th>Type</th><th>Miles</th><th>Fit</th><th>Status</th></tr></thead><tbody>
+      <div className="territory"><table><thead><tr><th>Organization</th><th>Type</th><th>Miles</th><th>Fit</th><th>Status</th></tr></thead><tbody>
         {shown.map(p => <Fragment key={p.id}><tr id={`p-${p.id}`} className={open === p.id ? 'open' : ''}>
-          <td><button className="link strong" aria-expanded={open === p.id} onClick={() => setOpen(open === p.id ? null : p.id)}>{p.name}</button>{(() => { const c = customerOf(p); return c ? <span className="tag cust" title={`Last order ${c.last ?? 'unknown'}`}> Orders from {c.restaurant} · {c.orders}×</span> : null })()}<div className="muted small">{p.address}</div></td>
+          <td><button className="link strong" aria-expanded={open === p.id} onClick={() => setOpen(open === p.id ? null : p.id)}>{p.name}</button>{portfolio?.get(p.id)?.route === 'blocked' && <span className="tag warn">Do not contact</span>}<div className="muted small">{p.address}</div></td>
           <td>{BUYERS[p.buyer_type || '']?.label ?? SEGMENT_LABEL[p.segment]}</td><td>{p.distance_miles}</td>
           <td><span className={`fit fit-${p.fit.score >= 70 ? 'high' : p.fit.score >= 50 ? 'mid' : 'low'}`}>{p.fit.score}</span></td>
-          <td><select aria-label={`Status for ${p.name}`} value={p.status} onChange={e => setStatus(p, e.target.value)}>{Object.entries(STATUSES).map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></td></tr>
-          {open === p.id && <tr className="plan-row"><td colSpan={5}><ProspectPanel restaurant={r} refreshUsage={refreshUsage} prospect={p} customer={customerOf(p)} onChanged={loadProspects} /></td></tr>}</Fragment>)}
+          <td>{['queued','contacted','won'].includes(p.status) ?
+            <button className="link" onClick={() => onHistory(p.id)}>{STATUSES[p.status]} · history</button> :
+            <select aria-label={`Status for ${p.name}`} value={p.status} onChange={e => setStatus(p, e.target.value)}>{Object.entries(STATUSES).map(([v, l]) => <option key={v} value={v} disabled={!canRecordStatus(p, v, next.get(p.id), preview)}>{['queued','contacted','won'].includes(v) ? l + ' · open desk' : l}</option>)}</select>}</td></tr>
+          {open === p.id && <tr className="plan-row"><td colSpan={5}><button className="chip" onClick={() => onHistory(p.id)}>Open relationship history</button><ProspectPanel restaurant={r} prospect={p} next={next.get(p.id)} refreshUsage={refreshUsage} onChanged={loadProspects} /></td></tr>}</Fragment>)}
         {!shown.length && <tr><td colSpan={5} className="muted">No organizations yet.</td></tr>}
-      </tbody></table>
+      </tbody></table></div>
     </div>
   </>
 }
 
-function ProspectPanel({ restaurant, prospect, customer, onChanged, refreshUsage }: { refreshUsage: () => void; restaurant: Restaurant; prospect: Prospect; customer?: CateCustomer | null; onChanged: () => void }) {
-  const brief = prospectBrief(restaurant, prospect), plan = prospectPlan(restaurant, prospect)
-  if (!brief || !plan) return <p className="muted">No plan yet for this kind of organization.</p>
-  const a = prospect.research?.assessment
+type UpdateProps = { onChanged: () => Promise<void>; refreshUsage: () => void }
+function ProspectPanel({ restaurant, prospect, next, ...updates }: UpdateProps & {
+  restaurant: Restaurant; prospect: Prospect; next?: Recommendation
+}) {
+  if (!next) return <p role="status">Waiting for customer and opt-out checks. Recommendations are paused.</p>
+  if (next.kind === 'hold' || next.kind === 'progress' || next.kind === 'existing') return <p className="cust-note">{next.move}</p>
+  const brief = prospectBrief(restaurant, prospect, next), plan = prospectPlan(restaurant, prospect, next)
+  if (!brief) return <p className="muted">No plan yet for this kind of organization.</p>
+  const a = currentEvidence(prospect)
   return <div className="brief">
     <p className="brief-offer"><strong>{brief.offer}</strong> · aim for {brief.goal}</p>
     <ul className="brief-why">{brief.reasons.map(x => <li key={x}>{x}</li>)}</ul>
     <p className="brief-facts">{brief.facts.map(f => <span key={f} className="tag">{f}</span>)}{brief.warnings.map(w => <span key={w} className="tag warn">{w}</span>)}</p>
-    {customer
-      ? <p className="cust-note"><strong>Already a Cate customer:</strong> orders from {customer.restaurant} ({customer.orders} orders{customer.last ? `, last ${customer.last}` : ''}). No cold outreach or sample drop: offer {restaurant.name} only through an opt-in suggestion or the rotation program.</p>
-      : <p><strong>Next:</strong> {brief.move}</p>}
-    <Contacts key={prospect.id} refreshUsage={refreshUsage} prospect={prospect} askFor={brief.askFor} onChanged={onChanged} />
+    <p><strong>Next step</strong> · {brief.move}</p>
+    {next.samplePoints != null && <p>Sample priority {next.samplePoints} points · {next.sampleReason}.</p>}
+    <Contacts key={prospect.id} prospect={prospect} askFor={brief.askFor} {...updates} />
     <details className="more"><summary>More</summary>
       {a && a.signals.length > 0 && <><h4>From their website</h4>
-        <ul>{a.signals.map(s => <li key={s.kind + s.quote}>{s.weight < 0 ? 'Against: ' : ''}“{s.quote}” <a className="small" href={s.source} target="_blank" rel="noreferrer">source</a></li>)}</ul></>}
-      <h4>Occasions</h4><p>{plan.occasions.join('; ')}.</p>
-      <h4>Opening</h4><p>{plan.opener}</p>
-      <h4>Timing</h4><p>{plan.timing}</p>
+        <ul>{a.signals.map(s => <li key={s.kind + s.quote}>{s.weight < 0 ? 'Against: ' : ''}"{s.quote}" <a className="small" href={s.source} target="_blank" rel="noreferrer">source</a></li>)}</ul></>}
+      {plan && <>
+        <h4>Occasions</h4><p>{plan.occasions.join('; ')}.</p>
+        <h4>Opening</h4><p>{plan.opener}</p>
+        <h4>Timing</h4><p>{plan.timing}</p>
+      </>}
     </details>
   </div>
 }
 
 const VERIFY_LABEL: Record<string, string> = { safe: 'Verified', invalid: 'Invalid', disabled: 'Disabled', disposable: 'Disposable', inbox_full: 'Inbox full', catch_all: 'Catch-all (unconfirmed)', role_account: 'Shared inbox', spamtrap: 'Spam trap: do not use', unknown: 'Unknown', pending: 'Still checking' }
 
-function Contacts({ prospect: p, askFor, onChanged, refreshUsage }: { refreshUsage: () => void; prospect: Prospect; askFor: string[]; onChanged: () => void }) {
+function Contacts({ prospect: p, askFor, onChanged, refreshUsage }: UpdateProps & { prospect: Prospect; askFor: string[] }) {
   const [busy, setBusy] = useState(''); const [error, setError] = useState('')
   const [temporary, setTemporary] = useState<Research | null>(null)
-  const r = temporary || p.research, sample = p.google_place_id.startsWith('SAMPLE_')
+  const r = panelOnly(store.mode, p) ? temporary : p.research, sample = p.google_place_id.startsWith('SAMPLE_')
   async function save(research: Research, safeFound = false) {
-    // On the original Team schema select('*') omits the research column.
-    // Keep results in this panel only until the persistence release.
     if (panelOnly(store.mode, p)) { setTemporary(research); return }
     const status = ['new', 'researching'].includes(p.status) && (safeFound || research.people.length) ? 'contact_found' : p.status === 'new' ? 'researching' : p.status
-    await store.updateProspect(p.id, { research, status }); onChanged()
+    await store.updateProspect(p.id, { research, status }, p.status); await onChanged()
   }
   async function find() {
     setBusy('find'); setError('')
@@ -301,7 +379,8 @@ function Contacts({ prospect: p, askFor, onChanged, refreshUsage }: { refreshUsa
       const v = await verifyEmail(email)
       if (v.email.toLowerCase() !== email.toLowerCase()) throw new Error('The verifier returned another address. Check again.')
       await save({ ...r, verified: { ...(r.verified || {}), [email]: { status: v.status, safe: v.safe, score: v.score } } }, verificationState(v) === 'safe')
-    } catch (e) { setError(e instanceof Error ? e.message : 'Verification failed') } finally { setBusy(''); refreshUsage() }
+    }
+    catch (e) { setError(e instanceof Error ? e.message : 'Verification failed') } finally { setBusy(''); refreshUsage() }
   }
   const badge = (email: string) => {
     const check = r?.verified?.[email], state = verificationState(check)
@@ -310,24 +389,31 @@ function Contacts({ prospect: p, askFor, onChanged, refreshUsage }: { refreshUsa
       {check && <span className={'fit ' + (state === 'safe' ? 'fit-high' : retry ? 'fit-mid' : 'fit-low')}>
         {state === 'safe' ? 'Mailbox verified' : check.status === 'safe' ? 'Do not send' : VERIFY_LABEL[check.status] ?? 'Unconfirmed'}
       </span>}
-      {(!check || retry) && <button className="chip small" disabled={!!busy || sample} onClick={() => verify(email)}>
-        {busy === email ? 'Checking…' : retry ? 'Check again' : 'Verify'}</button>}
+      {(retry || !check) && <button className="chip small" disabled={!!busy || sample} onClick={() => verify(email)}>
+        {busy === email ? 'Checking…' : retry ? 'Retry' : 'Verify'}
+      </button>}
     </>
   }
+  if (r?.assessment && !currentEvidence({ ...p, research: r }) && !sample) return <p className="brief-who">
+    Refresh the older research before using its contacts.{' '}
+    <button className="chip small" disabled={!!busy} onClick={find}>{busy ? 'Checking…' : 'Refresh research'}</button>
+    {error && <span className="error" role="alert"> {error}</span>}
+  </p>
   if (!r) return <p className="brief-who"><strong>Contact:</strong> ask for the {askFor.join(' or ')}.{' '}
     <button className="chip small" disabled={!!busy || sample} onClick={find}>{busy === 'find' ? 'Reading their website…' : 'Find contacts'}</button>
     {error && <span className="error" role="alert"> {error}</span>}</p>
-  const top = r.people[0], email = top?.email || top?.guesses[0] || r.emails.find(e => e.onDomain && !e.role)?.email || r.emails[0]?.email
+  const top = r.people[0], email = top ? top.email || top.guesses[0] : r.emails.find(e => e.onDomain)?.email || r.emails[0]?.email
   const others = r.people.slice(1), moreEmails = r.emails.filter(e => e.email !== email && (e.onDomain || r.emails.length < 4)).slice(0, 5)
   return <div className="brief-who">
     {temporary && <p role="status" className="notice">Team saving is unavailable. These results last only while this contact panel is open.</p>}
     <p><strong>Contact:</strong> {top ? <>{top.name}, {top.title}</> : <>ask for the {askFor.join(' or ')}</>}
-      {email && <> · {email}{top && !top.email && email === top.guesses[0] ? ' (guessed)' : ''} {badge(email)}</>}
+      {email && <> · {email}{top && !top.email && email === top.guesses[0] ? ' (guessed)' : ' (published)'} {badge(email)}</>}
       {!email && r.phones[0] && <> · {r.phones[0]}</>}</p>
     {(others.length > 0 || moreEmails.length > 0 || r.phones.length > 0) && <details className="more"><summary>{others.length + moreEmails.length ? `${others.length + moreEmails.length} more contact${others.length + moreEmails.length === 1 ? '' : 's'}` : 'Phone numbers'}</summary>
-      <ul>{others.map(o => <li key={o.name}>{o.name}, {o.title}{o.email ? <> · {o.email} {badge(o.email)}</> : o.guesses[0] ? <> · {o.guesses[0]} (guessed) {badge(o.guesses[0])}</> : null}</li>)}
+      <ul>{others.map(o => <li key={o.name}>{o.name}, {o.title}{o.email ? <> · {o.email} (published) {badge(o.email)}</> : o.guesses[0] ? <> · {o.guesses[0]} (guessed) {badge(o.guesses[0])}</> : null}</li>)}
         {moreEmails.map(e => <li key={e.email}>{e.email}{e.role ? ' (shared inbox)' : ''} {badge(e.email)}</li>)}
         {r.phones.length > 0 && <li>{r.phones.slice(0, 3).join(' · ')}</li>}</ul></details>}
+    <p className="hint">A verified mailbox does not confirm who owns it.</p>
     <p className="hint">{r.website && <><a href={r.website} target="_blank" rel="noreferrer">{r.domain || 'website'}</a> · </>}checked {r.checked_at ? new Date(r.checked_at).toLocaleDateString() : ''}{!sample && <> · <button className="link" disabled={!!busy} onClick={find}>{busy === 'find' ? 'Reading…' : 'check again'}</button></>}</p>
     {error && <p className="error" role="alert">{error}</p>}
   </div>

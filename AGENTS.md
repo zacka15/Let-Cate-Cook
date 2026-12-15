@@ -30,12 +30,12 @@ Online orders can replace existing calls. Measure incremental business separatel
 
 | Checkpoint | Evidence |
 | --- | --- |
-| GitHub `zacka15/Let-Cate-Cook` `main` at `c833d37` | Restaurant setup, territory discovery, website assessment and individual prospect research (`f58947d`), plus PR #2, Team research and email verification (1 of 12), merged December 15. The local branch is based on `f58947d`: reconcile its Team fixes with PR #2 in a pull request, not by stacking patches. |
-| Local `feat/relationship-follow-ups` through `e714caa` | Includes Team fixes and the sales desk. Look for `src/SalesDesk.tsx`, `src/deskData.ts` and the sales history migration. The cumulative code patch is named `Let-Cate-Cook-Critical-Fixes.patch`. |
-| Local verification | 96 tests passed using fixtures, mocked providers and PGlite. TypeScript, Vite build, lint and desktop and mobile preview checks passed. |
-| Staging and production | Live integrations, deployment and portfolio capacity remain unverified. A documentation commit does not ship the application. |
+| `main` at `760992f` | Contains PR #2 and the original handoff. Use the feature branch for the sales desk. |
+| `feat/relationship-follow-ups` | The full working version. Includes PR #2, the sales desk, history, research and approval controls. No patch needs to be applied. |
+| Local verification | 101 tests passed with fictional fixtures, mocked providers and PGlite. The client build passed. |
+| Release | Review branch only. Team staging, real provider calls, mailbox access and portfolio capacity are still unverified. |
 
-If the sales desk files are missing, obtain the feature branch or cumulative patch before resuming that work. Never apply the earlier Team patch on top of the cumulative patch.
+For a fresh checkout run `git clone --branch feat/relationship-follow-ups https://github.com/zacka15/Let-Cate-Cook.git`. If you already have a clone, fetch it and switch to the feature branch after preserving any local changes. Check for `src/SalesDesk.tsx` and three migrations. The earlier cumulative patch predates PR #2.
 
 ## How decisions work
 

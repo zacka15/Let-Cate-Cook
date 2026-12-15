@@ -1,4 +1,7 @@
-export type CustomerEntry = { key: string; domain: string; restaurant: string; orders: number; last: string | null }
+export type CustomerEntry = { key: string; domain: string } & (
+  | { blocked: true }
+  | { blocked?: false; restaurant: string; locationId: string | null; orders: number; last: string | null }
+)
 export function orgKey(name: string | null | undefined): string
 export function domainKey(value: string | null | undefined): string
 export function looksLikeOrganization(account: { name?: string; domain?: string | null }): boolean

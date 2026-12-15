@@ -16,7 +16,7 @@ test('a law firm with seminars, client meetings and 45 attorneys is a strong foo
  assert.ok(a.signals.some(s=>s.kind==='catering'&&/Lunch will be provided/.test(s.quote)))
  assert.equal(a.booker.name,'Jane Doe')
  assert.equal(a.score_adjust,12) // strong +10, 25+ people +2
- assert.match(a.summary,/Already buys food for groups\..*About 45 attorneys\..*Likely booker: Jane Doe, Office Manager\./)
+ assert.match(a.summary,/Mentions catering or group meals\..*About 45 attorneys\..*Likely booker: Jane Doe, Office Manager\./)
 })
 
 test('a medical practice that hosts rep lunches says so',()=>{
@@ -114,6 +114,36 @@ test('customer reviews are not evidence',()=>{
 })
 
 // Regressions from the second live run (Salento Italia, Donelson).
+test('a potluck or a busy meeting calendar does not prove a buyer pays for catering',()=>{
+ const pages=[page('https://firm.test/','<p>Come to our annual potluck, served by volunteers.</p><p>Staff meetings, seminars and conferences run all year at our office.</p>')]
+ const result=assessOrganization({pages})
+ assert.equal(result.buys_food,'some')
+ assert.ok(!result.signals.some(s=>s.kind==='staff_meals'))
+})
+
+test('volunteer food, non-food vendors and appreciation events do not imply an outside catering purchase',()=>{
+ for(const line of [
+  'Our volunteer appreciation luncheon is a potluck. Please bring a dish to share.',
+  'Staff appreciation week takes place here in May.',
+  'Our approved vendors provide office equipment and printing services.',
+  'Lunch will be provided by volunteers for our training.',
+  'Pharmaceutical reps must check in at reception.',
+ ]){
+  const a=assessOrganization({pages:[page('https://team.example/',`<p>${line}</p>`)]})
+  assert.notEqual(a.buys_food,'strong',line)
+ }
+ const closed=assessOrganization({pages:[page('https://venue.example/','<p>We have an exclusive caterer. Lunch will be provided.</p>')]})
+ assert.equal(closed.buys_food,'against')
+})
+
+test('headcount and locations cannot add points to a wrong-state result',()=>{
+ const a=assessOrganization({address:'10 Test Lane, Nashville, TN 37203',pages:[
+  page('https://law.test/','<p>Our 150 attorneys work across 7 locations. We offer catered lunches.</p><p>200 Test Street, Miami, FL 33101</p>')]})
+ assert.equal(a.headcount.value,150)
+ assert.deepEqual(a.located_elsewhere,['FL'])
+ assert.equal(a.score_adjust,0)
+})
+
 test('a namesake firm in another state is shown but not scored',()=>{
  const a=assessOrganization({name:'Hogan & Hogan',address:'2100 West End Ave, Nashville, TN 37203, USA',website:'https://www.hoganlegal.com/',pages:[
   {url:'https://www.hoganlegal.com/',html:'<p>Our probate attorneys host free estate planning seminars every month for families.</p><p>Hogan &amp; Hogan, 101 Main St, Tampa, FL 33602</p>'}]})

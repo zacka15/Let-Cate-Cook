@@ -23,6 +23,7 @@ export const SEGMENTS=Object.keys(SEGMENT_TYPES)
 
 // Buyer types that order catering, searched one by one across the whole territory.
 // Each is one Text Search Pro request (20 most relevant places in the area).
+import { specialties } from './buyer-segments.mjs'
 export const BUYER_TYPES=[
  {key:'corporate_office',query:'corporate office',type:'corporate_office',segment:'office'},
  {key:'law_firm',query:'law firm',type:'lawyer',segment:'office'},
@@ -42,7 +43,8 @@ export const BUYER_TYPES=[
  {key:'event_venue',query:'event venue',type:'event_venue',segment:'partner'},
  {key:'athletics',query:'sports club team',type:'sports_club',segment:'school'},
 ]
-export const BUYER_KEYS=BUYER_TYPES.map(b=>b.key)
+const standardKeys=BUYER_TYPES.map(b=>b.key)
+export const BUYER_KEYS=[...standardKeys,...specialties.map(b=>b.key)]
 const METERS_PER_MILE=1609.344
 const placeIdPattern=/^[A-Za-z0-9_-]{10,300}$/
 
@@ -52,7 +54,11 @@ export class PlacesError extends Error{
 
 export function monthlyCaps(env={}){
  // A configured cap may lower the default but never exceed the free tier.
- const cap=(name,sku)=>{const value=Number(env[name]);return Number.isInteger(value)&&value>=0?Math.min(value,FREE_MONTHLY[sku]):DEFAULT_CAPS[sku]}
+ const cap=(name,sku)=>{
+  const raw=String(env[name]??'').trim()
+  const value=Number(raw)
+  return raw&&Number.isInteger(value)&&value>=0?Math.min(value,FREE_MONTHLY[sku]):DEFAULT_CAPS[sku]
+ }
  return {nearby_pro:cap('CATE_PLACES_NEARBY_MONTHLY_CAP','nearby_pro'),details_enterprise:cap('CATE_PLACES_DETAILS_MONTHLY_CAP','details_enterprise'),text_pro:cap('CATE_PLACES_TEXT_MONTHLY_CAP','text_pro')}
 }
 
@@ -142,7 +148,7 @@ export async function searchNearbyOrganizations({center,radiusMiles,segments=SEG
 // Territory search: one Text Search per buyer type, restricted to the box around the
 // radius and ranked by relevance, so results spread across the area instead of
 // bunching next to the restaurant. Places outside the circle are dropped.
-export async function searchTerritory({center,radiusMiles,buyerTypes=BUYER_KEYS},{apiKey,fetch=globalThis.fetch,reserve}){
+export async function searchTerritory({center,radiusMiles,buyerTypes=standardKeys},{apiKey,fetch=globalThis.fetch,reserve}){
  const origin=point(center)
  if(!origin)throw new PlacesError('invalid','A valid restaurant location is required.')
  if(!Number.isFinite(radiusMiles)||radiusMiles<=0||radiusMiles>30)throw new PlacesError('invalid','Radius must be more than 0 and at most 30 miles.')
@@ -150,11 +156,11 @@ export async function searchTerritory({center,radiusMiles,buyerTypes=BUYER_KEYS}
  const dLat=radiusMiles/69.0,dLng=radiusMiles/(69.0*Math.max(0.2,Math.cos(origin.latitude*Math.PI/180)))
  const rectangle={low:{latitude:origin.latitude-dLat,longitude:origin.longitude-dLng},high:{latitude:origin.latitude+dLat,longitude:origin.longitude+dLng}}
  const found=new Map(),warnings=[]
- for(const buyer of BUYER_TYPES.filter(b=>buyerTypes.includes(b.key))){
+ for(const buyer of [...specialties,...BUYER_TYPES].filter(b=>buyerTypes.includes(b.key))){
   let body
   try{
    body=await call(`${PLACES_ORIGIN}/v1/places:searchText`,{method:'POST',headers:{'Content-Type':'application/json','X-Goog-Api-Key':apiKey,'X-Goog-FieldMask':NEARBY_FIELDS},
-    body:JSON.stringify({textQuery:buyer.query,includedType:buyer.type,strictTypeFiltering:true,pageSize:20,locationRestriction:{rectangle}})},{fetch,reserve,sku:'text_pro'})
+    body:JSON.stringify({textQuery:buyer.query,...(buyer.type?{includedType:buyer.type,strictTypeFiltering:true}:{}),pageSize:20,locationRestriction:{rectangle}})},{fetch,reserve,sku:'text_pro'})
   }catch(error){
    if(error instanceof PlacesError&&error.code!=='unavailable'&&!found.size)throw error
    warnings.push(`${buyer.query}: ${error instanceof PlacesError?error.message:'search failed'}`);continue
@@ -166,6 +172,7 @@ export async function searchTerritory({center,radiusMiles,buyerTypes=BUYER_KEYS}
    const distance=milesBetween(origin,location)
    if(distance>radiusMiles)continue
    const types=Array.isArray(place.types)?place.types.filter(t=>typeof t==='string').slice(0,30):[]
+   if(buyer.pattern&&!buyer.pattern.test(place.displayName?.text||''))continue
    found.set(place.id,{placeId:place.id,name:text(place.displayName?.text,200),address:text(place.formattedAddress),location,
     segment:buyer.segment,buyerType:buyer.key,primaryType:text(place.primaryType,80),types,mapsUrl:text(place.googleMapsUri,500),distanceMiles:Math.round(distance*10)/10})
   }

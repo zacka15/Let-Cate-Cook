@@ -1,5 +1,5 @@
 import { supabase, configured } from './supabase'
-import type { Research } from './store'
+import type { Prospect, Research } from './store'
 
 export type Segment = 'office' | 'medical' | 'school' | 'partner'
 type Point = { latitude: number; longitude: number }
@@ -47,11 +47,29 @@ export const findRestaurants = (query: string) => call<{ matches: PlaceMatch[] }
 export const lookupRestaurant = (placeId: string) => call<{ restaurant: PlaceRestaurant }>({ action: 'restaurant', placeId })
 export const searchNearby = (center: Point, radiusMiles: number) =>
   call<NearbyResult>({ action: 'nearby', latitude: center.latitude, longitude: center.longitude, radiusMiles })
-export const searchTerritory = (center: Point, radiusMiles: number) =>
-  call<TerritoryResult>({ action: 'territory', latitude: center.latitude, longitude: center.longitude, radiusMiles })
+export const searchTerritory = (center: Point, radiusMiles: number, buyerTypes?: string[]) =>
+  call<TerritoryResult>({ action: 'territory', latitude: center.latitude, longitude: center.longitude, radiusMiles, buyerTypes })
 export const placesUsage = () => call<Usage>({ action: 'usage' })
+export type InboxCheck = { matches: {key:string;receivedAt:string}[]; checked: number; partial: boolean }
+export const checkInbox = (restaurantId:string,prospectId:string) => call<InboxCheck>({action:'inbox',restaurantId,prospectId})
 export const researchProspect = (placeId: string) => call<Research>({ action: 'research', placeId })
 export const verifyEmail = (email: string) => call<{ email: string; status: string; safe: boolean; score?: number | null; note?: string }>({ action: 'verify', email })
 
-export type CateCustomer = { key: string; domain: string; restaurant: string; orders: number; last: string | null }
-export const cateCustomers = () => call<{ customers: CateCustomer[]; preview?: boolean }>({ action: 'customers' })
+const routes = ['new', 'review', 'network', 'reorder', 'blocked', 'reserved'] as const
+export type BuyerDecision = { route: typeof routes[number]; rank: number; history?: 'once' | 'repeat' | 'lapsed'; category?: string }
+export type Portfolio = Map<string, BuyerDecision>
+
+export async function checkPortfolio(restaurantId: string | null, prospects: Prospect[]): Promise<Portfolio> {
+  type Row = { id: string } & Omit<BuyerDecision,'rank'>
+  const result = await call<{ decisions: Row[]; checked: boolean }>(restaurantId ? { action: 'customers', restaurantId } : { action: 'desk' })
+  const incomplete = () => new Error('Buyer checks are incomplete. Refresh the list.')
+  if (result?.checked !== true || !Array.isArray(result.decisions)) throw incomplete()
+  const portfolio: Portfolio = new Map()
+  for (const row of result.decisions) {
+    if (!row?.id || !routes.includes(row.route) || portfolio.has(row.id)) throw incomplete()
+    if (row.history && (row.route !== 'reorder' || !['once','repeat','lapsed'].includes(row.history))) throw incomplete()
+    portfolio.set(row.id, { route: row.route, rank: portfolio.size, history: row.history, category: row.category })
+  }
+  if (prospects.some(p => !portfolio.has(p.id))) throw incomplete()
+  return portfolio
+}

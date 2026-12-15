@@ -58,3 +58,21 @@ tr.open td { background: #fbf8f2; }
 .more ul { margin: 4px 0; padding-left: 18px; } .more li { margin: 3px 0; }
 .tag.cust { margin-left: 6px; background: #e1ecf7; color: #1d4f80; white-space: nowrap; }
 .cust-note { background: #eef4fa; border-radius: 8px; padding: 8px 10px; }
+
+.territory { max-width: 100%; overflow-x: auto; }
+.grid > section, .fields label { min-width: 0; }
+.card { overflow-wrap: anywhere; }
+.card select, .card input { max-width: 100%; }
+@media (max-width: 600px) {
+  main, header { padding: 12px; }
+  header { flex-wrap: wrap; }
+  .card { padding: 12px; }
+  .tag.cust { white-space: normal; }
+  .territory thead { display: none; }
+  .territory table, .territory tbody { display: block; }
+  .territory tr { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; padding: 8px 0; border-top: 1px solid #e6e1d8; }
+  .territory td { border: 0; padding: 5px; }
+  .territory td:first-child, .territory td:last-child { grid-column: 1 / -1; }
+  .territory td:nth-child(3)::after { content: " mi"; }
+  .territory td:nth-child(4)::before { content: "Fit "; }
+}

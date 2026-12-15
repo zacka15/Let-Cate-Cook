@@ -1,6 +1,6 @@
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
-import {orgKey,domainKey,looksLikeOrganization,buildCustomerIndex,matchCustomer} from '../server/customer-keys.mjs'
+import {orgKey,domainKey,looksLikeOrganization,buildCustomerIndex,matchCustomer,routeBuyers} from '../server/customer-keys.mjs'
 
 // Fictional accounts shaped like Cate's (Toast customers named by email domain or by person).
 const LOC={L1:'Example Greek'}
@@ -14,6 +14,44 @@ const accounts=[
  {name:'Ghost Co',primary_location_id:'L1',toast_order_count:0},
 ]
 const index=buildCustomerIndex(accounts,LOC)
+
+test('the same office is a reorder here, a potential introduction elsewhere, and never assumed to have joined Cate',()=>{
+ const buyer={name:'Riverbend Title',primary_location_id:'Greek',toast_order_count:6}
+ const input={locationMap:{a:'Greek',b:'Italian',c:null},accounts:[buyer],claims:[],
+  prospects:[{id:'p',google_place_id:'office',name:'Riverbend Title LLC'}]}
+ const decide=(restaurantId,fields={})=>routeBuyers({...input,restaurantId,...fields})
+ assert.deepEqual(decide('a'),[{id:'p',route:'reorder',history:'repeat',category:'title_closing'}])
+ assert.deepEqual(decide('a',{accounts:[{...buyer,toast_order_count:1}]}),[{id:'p',route:'reorder',history:'once',category:'title_closing'}])
+ assert.equal(decide('a',{accounts:[{...buyer,status:'churned'}]})[0].history,'lapsed')
+ assert.deepEqual(decide('a',{accounts:[buyer,{...buyer,toast_order_count:1}]}),[{id:'p',route:'review'}])
+ assert.deepEqual(decide('b'),[{id:'p',route:'network'}])
+ assert.deepEqual(decide('c'),[{id:'p',route:'review'}])
+ assert.equal(decide('b',{accounts:[{...buyer,primary_location_id:'outside-portfolio'}]})[0].route,'review')
+ assert.equal(decide('b',{accounts:[{...buyer,name:'Riverbend Title Partners'}]})[0].route,'review')
+ assert.equal(decide('b',{accounts:[]})[0].route,'new')
+ const prior=[buyer,{...buyer,primary_location_id:'Italian',toast_order_count:1}]
+ assert.equal(decide('b',{accounts:prior})[0].route,'reorder')
+ const claims=[{restaurant_id:'a',google_place_id:'office',status:'queued'}]
+ assert.equal(decide('b',{claims})[0].route,'reserved')
+ assert.equal(decide('a',{claims})[0].route,'reorder')
+ assert.equal(decide('b',{claims,accounts:[...prior,{...buyer,status:'do_not_contact',toast_order_count:0}]})[0].route,'blocked')
+})
+
+test('an opt-out beats a higher-volume match in either order and works without Toast',()=>{
+ const stop={name:'Riverbend Title',status:'do_not_contact',toast_order_count:0,domain:'riverbend.example'}
+ for(const rows of [[...accounts,stop],[stop,...accounts]]){
+  const list=buildCustomerIndex(rows,LOC)
+  assert.deepEqual(matchCustomer({name:'Riverbend Title LLC'},list),{blocked:true,key:'riverbendtitle',domain:'riverbend'})
+  assert.ok(matchCustomer({website:'https://riverbend.example'},list)?.blocked)
+ }
+})
+
+test('a restricted short name and a known non-Toast business are protected',()=>{
+ const list=buildCustomerIndex([{name:'ABC',status:'do_not_contact'},{name:'Acorn Clinic',status:'active'}],{})
+ assert.ok(matchCustomer({name:'ABC'},list)?.blocked)
+ assert.equal(matchCustomer({name:'Acorn Clinic'},list)?.orders,0)
+ assert.equal(matchCustomer({name:'ABCD Labs'},list),null)
+})
 
 test('keys: people in parentheses, suffixes and city names are dropped',()=>{
  assert.equal(orgKey('Brightpath (Jane Roe)'),'brightpath')

@@ -77,6 +77,7 @@ test('Google errors map to plain messages without leaking details',async()=>{
 
 test('configured caps can lower the default but never exceed the free tier',()=>{
  assert.deepEqual(monthlyCaps({}),{nearby_pro:4500,details_enterprise:900,text_pro:4500})
+ assert.deepEqual(monthlyCaps({CATE_PLACES_NEARBY_MONTHLY_CAP:'',CATE_PLACES_DETAILS_MONTHLY_CAP:'  ',CATE_PLACES_TEXT_MONTHLY_CAP:'0'}),{nearby_pro:4500,details_enterprise:900,text_pro:0})
  assert.deepEqual(monthlyCaps({CATE_PLACES_NEARBY_MONTHLY_CAP:'100',CATE_PLACES_DETAILS_MONTHLY_CAP:'50'}),{nearby_pro:100,details_enterprise:50,text_pro:4500})
  assert.deepEqual(monthlyCaps({CATE_PLACES_NEARBY_MONTHLY_CAP:'99999',CATE_PLACES_DETAILS_MONTHLY_CAP:'-1'}),{nearby_pro:5000,details_enterprise:900,text_pro:4500})
 })
@@ -120,6 +121,22 @@ test('the browser cannot send arbitrary types, keys or extra fields',async()=>{
  }
  const d=deps(),res=await handleGooglePlaces(request({action:'nearby',latitude:36.1,longitude:-86.7,radiusMiles:20,segments:['office']}),config,d.deps)
  assert.equal(res.status,200);assert.deepEqual((await res.json()).command,{center:{latitude:36.1,longitude:-86.7},radiusMiles:20,segments:['office']})
+})
+
+test('specialty searches are opt-in, radius bounded, and require a supporting listing name',async()=>{
+ const {searchTerritory}=await import('../server/google-places.mjs')
+ const payloads=[]
+ const place={id:'title-near',displayName:{text:'Juniper Title'},location:center}
+ const fetch=async(_,init)=>{
+  payloads.push(JSON.parse(init.body))
+  return Response.json({places:[place,{...place,id:'unrelated',displayName:{text:'Generic Office'}},{...place,id:'far',location:{latitude:35,longitude:-86}}]})
+ }
+ const options={apiKey:'k',fetch,reserve:async()=>true}
+ const result=await searchTerritory({center,radiusMiles:10,buyerTypes:['title_closing']},options)
+ assert.deepEqual(result.organizations.map(x=>x.buyerType),['title_closing'])
+ assert.equal(payloads.length,1)
+ assert.equal(payloads[0].includedType,undefined)
+ assert.equal((await searchTerritory({center,radiusMiles:10},options)).requests,17)
 })
 
 test('territory search: one strict Text Search per buyer type over the radius box, Pro fields only',async()=>{

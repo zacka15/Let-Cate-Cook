@@ -1,4 +1,5 @@
 import { configured, supabase } from './supabase'
+import { sequence, validateEntry, type Activity, type Entry } from './sales'
 
 export type Restaurant = {
   id: string; org_id: string; google_place_id: string; name: string; address: string | null; phone: string | null
@@ -37,9 +38,11 @@ export interface Store {
   restaurants(): Promise<Restaurant[]>
   addRestaurant(r: NewRestaurant): Promise<string>
   updateRestaurant(id: string, fields: Partial<Restaurant>): Promise<void>
-  prospects(restaurantId: string): Promise<Prospect[]>
+  prospects(restaurantId?: string): Promise<Prospect[]>
   addProspects(rows: NewProspect[]): Promise<void>
-  updateProspect(id: string, fields: Partial<Prospect>): Promise<void>
+  updateProspect(id: string, fields: Partial<Prospect>, previousStatus: string): Promise<void>
+  activities(): Promise<Activity[]>
+  recordActivity(prospect: Prospect, history: Activity[], entry: Entry): Promise<void>
 }
 
 // Team mode: the lcc schema in Supabase, protected by row-level security.
@@ -49,30 +52,70 @@ function teamStore(): Store {
   return {
     mode: 'team',
     async ready() {
-      const { data, error } = await supabase.from('profiles').select('org_id').in('role', ['owner', 'admin', 'member']).limit(1).maybeSingle()
+      orgId = null
+      const { data: auth, error: authError } = await supabase.auth.getUser()
+      if (authError || !auth.user) return { ok: false, reason: 'Sign in again to load your team.' }
+      const { data, error } = await supabase.from('profiles').select('org_id').eq('auth_user_id', auth.user.id).in('role', ['owner', 'admin', 'member']).maybeSingle()
       if (error) return { ok: false, reason: 'Could not load your team access.' }
       if (!data) return { ok: false, reason: "Your login isn't on the beta team yet. Ask an owner to add your Cate login to lcc.profiles (see the README)." }
       orgId = data.org_id; return { ok: true }
     },
-    async restaurants() { const { data, error } = await supabase.from('sales_restaurants').select('*').order('created_at', { ascending: false }); if (error) fail('Could not load restaurants.'); return data as Restaurant[] },
+    async restaurants() { const { data, error } = await supabase.from('sales_restaurants').select('*').eq('org_id',orgId).order('created_at', { ascending: false }); if (error) fail('Could not load restaurants.'); return data as Restaurant[] },
     async addRestaurant(r) {
       const { data, error } = await supabase.from('sales_restaurants').upsert({ ...r, org_id: orgId }, { onConflict: 'org_id,google_place_id' }).select('id').single()
       if (error) fail('Found it on Google, but it could not be saved.'); return data!.id as string
     },
     async updateRestaurant(id, fields) { const { error } = await supabase.from('sales_restaurants').update(fields).eq('id', id); if (error) fail('Could not save that change.') },
-    async prospects(restaurantId) { const { data, error } = await supabase.from('sales_prospects').select('*').eq('restaurant_id', restaurantId).order('distance_miles'); if (error) fail('Could not load prospects.'); return data as Prospect[] },
+    async prospects(restaurantId) {
+      const rows: Prospect[] = []
+      for (;;) {
+        const { data, error, count } = await supabase.from('sales_prospects').select('*',{count:'exact'})
+          .eq(restaurantId ? 'restaurant_id' : 'org_id', restaurantId || orgId).order('distance_miles').order('id').range(rows.length,rows.length + 249)
+        if (error || count == null || !data || (!data.length && rows.length < count)) throw new Error('Could not load all prospects.')
+        rows.push(...data as Prospect[])
+        if (rows.length >= count) {
+          if (rows.length !== count || new Set(rows.map(p => p.id)).size !== count) throw new Error('Prospect list changed. Refresh the desk.')
+          return rows
+        }
+      }
+    },
+    async activities() {
+      const rows: Activity[] = []
+      for (;;) {
+        const { data, error, count } = await supabase.from('sales_activities').select('*',{count:'exact'})
+          .eq('org_id',orgId).order('seq').range(rows.length,rows.length + 249)
+        if (error || count == null || !data || (!data.length && rows.length < count)) throw new Error('Could not load team history. Check the sales history migration and retry.')
+        rows.push(...data as Activity[])
+        if (rows.length >= count) return rows
+      }
+    },
+    async recordActivity(p, history, entry) {
+      validateEntry(p,history,entry)
+      const { data, error } = await supabase.rpc('record_activity', {
+        target: p.id, expected_status: p.status, expected_seq: sequence(history), entry,
+      })
+      if (error?.code === '23505') fail('Another kitchen owns this conversation, or this order or message is already recorded.')
+      if (error?.code === '40001') fail('History changed. Refresh the desk before trying again.')
+      if (error || !data) fail('Could not record the activity. Check its dates, buyer status and recipient, then refresh.')
+    },
     async addProspects(rows) {
       if (!rows.length) return
       const { error } = await supabase.from('sales_prospects').upsert(rows.map(r => ({ ...r, org_id: orgId })), { onConflict: 'restaurant_id,google_place_id', ignoreDuplicates: true })
       if (error) fail('Found organizations, but they could not be saved.')
     },
-    async updateProspect(id, fields) { const { error } = await supabase.from('sales_prospects').update(fields).eq('id', id); if (error) fail('Could not save that change.') },
+    async updateProspect(id, fields, previousStatus) {
+      const { data, error } = await supabase.from('sales_prospects').update(fields)
+        .eq('id', id).eq('status', previousStatus).select('id').maybeSingle()
+      if (error?.code === '23505') fail('Another restaurant has already queued or contacted this location.')
+      if (error) fail('Could not save that change.')
+      if (!data) fail('The prospect changed while you were working. Refresh before trying again.')
+    },
   }
 }
 
 // Preview mode: saved in this browser only. Nothing reaches Cate's database.
 const KEY = 'let-cate-cook-preview-v1'
-type Saved = { restaurants: Restaurant[]; prospects: Prospect[] }
+type Saved = { restaurants: Restaurant[]; prospects: Prospect[]; activities?: Activity[] }
 const THIRTY_DAYS = 30 * 24 * 3600 * 1000
 function load(): Saved {
   try {
@@ -98,7 +141,7 @@ export function previewStore(): Store {
       s.restaurants.push(row); save(s); return row.id
     },
     async updateRestaurant(rid, fields) { const s = load(); const r = s.restaurants.find(x => x.id === rid); if (r) Object.assign(r, fields); save(s) },
-    async prospects(restaurantId) { return load().prospects.filter(p => p.restaurant_id === restaurantId).sort((a, b) => a.distance_miles - b.distance_miles) },
+    async prospects(restaurantId) { return load().prospects.filter(p => !restaurantId || p.restaurant_id === restaurantId).sort((a, b) => a.distance_miles - b.distance_miles) },
     async addProspects(rows) {
       const s = load()
       for (const row of rows) {
@@ -111,6 +154,28 @@ export function previewStore(): Store {
       save(s)
     },
     async updateProspect(pid, fields) { const s = load(); const p = s.prospects.find(x => x.id === pid); if (p) Object.assign(p, fields); save(s) },
+    async activities() { return load().activities || [] },
+    async recordActivity(prospect, history, entry) {
+      const s = load()
+      const p = s.prospects.find(x => x.id === prospect.id)
+      if (!p?.google_place_id.startsWith('SAMPLE_')) throw new Error('Only sample accounts support activities in preview.')
+      const rows = s.activities ||= []
+      const current = rows.filter(a => a.prospect_id === p.id).reverse()
+      if (p.status !== prospect.status || sequence(current) !== sequence(history)) throw new Error('History changed. Refresh before trying again.')
+      validateEntry(p,current,entry)
+      if (entry.order_ref && rows.some(a => a.order_ref?.trim().toLowerCase() === entry.order_ref?.trim().toLowerCase())) throw new Error('That order is already recorded.')
+      if (entry.source_key && rows.some(a => a.source_key === entry.source_key)) throw new Error('This message is already recorded.')
+      rows.push({ ...entry, id: id(), prospect_id: p.id, seq: sequence(rows) + 1 })
+      if (entry.kind === 'opt_out') {
+        for (const copy of s.prospects) if (copy.google_place_id === p.google_place_id) copy.status = 'not_a_fit'
+      } else if (entry.kind === 'closed') p.status = 'not_a_fit'
+      else if (!['not_a_fit','won'].includes(p.status)) {
+        if (entry.kind === 'order') p.status = 'won'
+        else if (entry.kind === 'approved' && p.status !== 'contacted') p.status = 'queued'
+        else if (['outbound','reply','hold','scheduled','drop'].includes(entry.kind)) p.status = 'contacted'
+      }
+      save(s)
+    },
   }
 }
 

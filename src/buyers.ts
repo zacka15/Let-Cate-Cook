@@ -1,3 +1,5 @@
+import type { Recommendation } from './strategy'
+import { specialties } from '../server/buyer-segments.mjs'
 import type { Prospect, Restaurant } from './store'
 
 // What we know about each buyer type, from Cate's catering sales playbook.
@@ -141,6 +143,12 @@ function angle(p: Profile, buyerType: string, restaurant: string): string | null
 export type Fit = { score: number; reasons: string[] }
 
 // Fit score 0-100 with plain-language reasons (top score is about 82). A first pass; tune with real results.
+// Old rule results may count potlucks or unrelated branches as paying buyers.
+export function currentEvidence(p: Prospect) {
+  const a = p.research?.assessment
+  return a?.method === 'rules' && a.version < 2 ? undefined : a
+}
+
 export function fitScore(r: Restaurant, p: Prospect): Fit {
   const b = BUYERS[p.buyer_type || '']
   if (!b) return { score: 30, reasons: ['Found by a general search; buyer type unknown.'] }
@@ -159,7 +167,7 @@ export function fitScore(r: Restaurant, p: Prospect): Fit {
   const d = p.distance_miles
   const distPts = d <= 3 ? 20 : d <= 10 ? 15 : d <= 20 ? (longHaul ? 9 : 5) : (longHaul ? 5 : 1)
   score += distPts
-  reasons.push(d <= 3 ? `${d} mi away: easy delivery and good for sample drops.` : d <= 10 ? `${d} mi away: within normal delivery range.` : longHaul ? `${d} mi away: far, but worth it for larger events.` : `${d} mi away: far for drop-off; best for big orders only.`)
+  reasons.push(d <= 3 ? `${d} mi away: short delivery route.` : d <= 10 ? `${d} mi away: within normal delivery range.` : longHaul ? `${d} mi away: far, but worth it for larger events.` : `${d} mi away: far for drop-off; best for big orders only.`)
   if (r.price_tier) {
     if (b.tierFit.includes(r.price_tier as 'under_20')) { score += 8; reasons.push(`Usually buys at the restaurant’s price point (${TIER_LABEL[r.price_tier]} per person).`) }
     else { score -= 5; reasons.push(`Usually spends at a different price point than ${TIER_LABEL[r.price_tier]} per person.`) }
@@ -168,8 +176,8 @@ export function fitScore(r: Restaurant, p: Prospect): Fit {
     if (r.service_types.some(s => b.serviceFit.includes(s))) { score += 4 } else { score -= 6; reasons.push('Usually orders a style of service this restaurant doesn’t offer.') }
   }
   // Evidence from the organization's own website, once contacts have been researched.
-  const a = p.research?.assessment
-  if (a && a.buys_food !== 'unknown') {
+  const a = currentEvidence(p)
+  if (a && !a.site_mismatch && !a.located_elsewhere?.length && a.buys_food !== 'unknown') {
     score += a.score_adjust
     const quote = a.signals.find(s => s.weight > 0)?.quote
     reasons.unshift(a.buys_food === 'strong' || a.buys_food === 'some'
@@ -182,17 +190,10 @@ export function fitScore(r: Restaurant, p: Prospect): Fit {
 export type ProspectPlan = { headline: string; occasions: string[]; bookers: string[]; opener: string; sample: string; followUp: string[]; timing: string; offer: string }
 
 // Best-guess plan for one organization, written from what we know about its type and the restaurant.
-export function prospectPlan(r: Restaurant, p: Prospect): ProspectPlan | null {
+export function prospectPlan(r: Restaurant, p: Prospect, next: Recommendation): ProspectPlan | null {
+  if (next.kind === 'hold' || next.kind === 'progress' || next.kind === 'existing' || next.kind === 'review') return null
   const b = BUYERS[p.buyer_type || '']; if (!b) return null
-  const nearEnough = p.distance_miles <= (r.service_types.includes('full_service') ? 20 : 10)
-  const upscale = restaurantProfile(r).style === 'upscale'
-  const sample = upscale && nearEnough
-    ? `Instead of a drop-off, invite the person who books (and a decision-maker) to a tasting at ${r.name}. For offices nearby, a small appetizer or dessert drop works too.`
-    : nearEnough && b.size !== 'large'
-    ? `Sample drop: lunch for the ${p.name} team, delivered by ${r.name}, with a short note and an ordering link. Counts toward the restaurant’s 4 a month.`
-    : nearEnough
-      ? `Sample drop for one group (one department, one team), not the whole organization. Use it to meet the person who books.`
-      : `Too far for a routine sample drop. Lead with a tasting invitation at ${r.name} or a sample tied to a specific upcoming event.`
+  const sample = next.kind === 'sample' ? next.move : ''
   const offer = b.size === 'large' && ['university', 'hospital', 'event_venue', 'hotel'].includes(p.buyer_type || '')
     ? 'Big relationship: aim for preferred-vendor status, then recurring orders across departments.'
     : b.cateringScore >= 30 ? 'Repeat buyer: aim for a standing weekly or monthly order.' : 'Occasional buyer: aim for their next event, then stay top of mind.'
@@ -200,10 +201,10 @@ export function prospectPlan(r: Restaurant, p: Prospect): ProspectPlan | null {
   const pitch = angle(profile, p.buyer_type || '', r.name)
   return {
     headline: `${b.label}, ${p.distance_miles} mi from ${r.name}`,
-    occasions: evidenceOccasions(p).concat(b.occasions.filter(o => !evidenceOccasions(p).includes(o))), bookers: b.bookers, opener: pitch ? `${pitch} ${b.opener}` : b.opener, sample, timing: b.timing, offer,
+    occasions: evidenceOccasions(p).concat(b.occasions.filter(o => !evidenceOccasions(p).includes(o))), bookers: b.bookers, opener: pitch || next.move, sample, timing: b.timing, offer,
     followUp: [
       'Day 0: intro email from the sending inbox, naming one specific occasion above.',
-      sample.startsWith('Sample drop') ? 'Day 2–5: sample drop, then a same-day thank-you email with the ordering link.' : 'Day 3: invite to a tasting or offer for a specific upcoming event.',
+      sample ? 'Day 2–5: confirm the host and kitchen budget. Send the ordering link after delivery.' : 'Day 3: ask about their next event.',
       'Day 10: follow-up with a simple menu for their most likely occasion.',
       'Day 30: check-in tied to the calendar (seasonal events, budgets).',
     ],
@@ -216,19 +217,18 @@ const OCCASION_SEEN: Record<string, string> = {
   events: 'Events (seen on their site)', preferred_vendor: 'Preferred-caterer list (seen on their site)',
 }
 function evidenceOccasions(p: Prospect): string[] {
-  const a = p.research?.assessment
-  return a && a.buys_food !== 'against' ? a.occasions.map(o => OCCASION_SEEN[o]).filter(Boolean) : []
+  const a = currentEvidence(p)
+  return a && !a.site_mismatch && !a.located_elsewhere?.length && a.buys_food !== 'against' ? a.occasions.map(o => OCCASION_SEEN[o]).filter(Boolean) : []
 }
 
 // The short version of one prospect: what to aim for, the few reasons that matter,
 // and the next move. Everything longer stays in prospectPlan for the "More" section.
 export type Brief = { offer: string; goal: string; reasons: string[]; facts: string[]; warnings: string[]; move: string; askFor: string[] }
-export function prospectBrief(r: Restaurant, p: Prospect): Brief | null {
+export function prospectBrief(r: Restaurant, p: Prospect, next: Recommendation): Brief | null {
   const b = BUYERS[p.buyer_type || '']; if (!b) return null
-  const profile = restaurantProfile(r)
   const large = ['university', 'hospital', 'event_venue', 'hotel'].includes(p.buyer_type || '') && b.size === 'large'
   const [offer, goal] = large ? ['Big relationship', 'preferred-vendor status'] : b.cateringScore >= 30 ? ['Repeat buyer', 'a standing weekly or monthly order'] : ['Occasional buyer', 'their next event']
-  const a = p.research?.assessment
+  const a = currentEvidence(p)
   const reasons: string[] = []
   if (a && a.buys_food !== 'unknown') reasons.push(a.summary.split(/(?<=\.)\s/)[0])
   else if (a?.site_mismatch || a?.located_elsewhere) reasons.push(a.summary.split(/(?<=\.)\s/)[0])
@@ -240,16 +240,19 @@ export function prospectBrief(r: Restaurant, p: Prospect): Brief | null {
   if (r.price_tier) { if (b.tierFit.includes(r.price_tier as 'under_20')) facts.push(`Fits ${TIER_LABEL[r.price_tier]}`); else warnings.push(`Usually spends outside ${TIER_LABEL[r.price_tier]}`) }
   if (r.service_types.length && !r.service_types.some(s => b.serviceFit.includes(s))) warnings.push('Wants a service you don’t offer')
   if (a?.buys_food === 'against') warnings.push('Website evidence against')
-  const near = p.distance_miles <= (r.service_types.includes('full_service') ? 20 : 10)
-  const move = profile.style === 'upscale' && near ? `Invite the booker to a tasting at ${r.name}.`
-    : near && b.size !== 'large' ? `Sample drop: lunch for the ${p.name} team.`
-    : near ? 'Sample drop for one department or team, to meet the person who books.'
-    : 'Too far for routine samples: offer a tasting or a quote for one event.'
-  return { offer, goal, reasons: reasons.slice(0, 2), facts, warnings, move, askFor: b.bookers.slice(0, 2) }
+  return { offer, goal, reasons: reasons.slice(0, 2), facts, warnings, move: next.move, askFor: b.bookers.slice(0, 2) }
 }
 
 // Prospect types for filtering the territory list.
+export const standardBuyerCount = Object.keys(BUYERS).length
+for (const s of specialties) {
+  const parent = BUYERS[s.base]
+  BUYERS[s.key] = { ...parent, label: s.label, bookers: [s.booker, ...parent.bookers], occasions: [s.occasion],
+    opener: 'Ask the ' + s.booker.toLowerCase() + ' about ' + s.occasion.toLowerCase() + ' before proposing a menu.',
+    why: 'Check whether this location coordinates ' + s.occasion.toLowerCase() + '. Confirm team size and frequency.' }
+}
 export const GROUPS: Array<{ key: string; label: string; types: string[] }> = [
+  { key: 'specialties', label: 'Specialty buyers', types: specialties.map(s => s.key) },
   { key: 'offices', label: 'Corporate & offices', types: ['corporate_office', 'law_firm', 'accounting_firm', 'insurance_agency', 'real_estate_office', 'bank', 'car_dealer'] },
   { key: 'healthcare', label: 'Healthcare', types: ['medical_practice', 'dental_office', 'physical_therapy'] },
   { key: 'hospitals', label: 'Hospitals', types: ['hospital'] },
