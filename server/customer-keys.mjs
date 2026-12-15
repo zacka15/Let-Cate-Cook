@@ -6,12 +6,12 @@ import {specialtyFor} from './buyer-segments.mjs'
 const NOISE=new Set(['the','inc','llc','llp','pllc','pc','co','corp','corporation','company','ltd','group','nashville','tn','tennessee','of','and','at'])
 const ORG_HINT=/\b(inc|llc|llp|pllc|corp|company|group|partners|associates|capital|law|title|bank|church|school|university|college|hospital|health|healthcare|medical|clinic|foundation|institute|association|alliance|society|agency|studio|creative|design|consulting|realty|insurance|cpa|cpas|services|solutions|systems|labs|media|ministries)\b/i
 
-// "Campaignmonitor (Teresa Travis)" -> "campaignmonitor"; "Wagon Wheel Title" -> "wagonwheeltitle"
+// "Brightpath (Jane Roe)" -> "brightpath"; "Riverbend Title" -> "riverbendtitle"
 export function orgKey(name){
  const base=String(name||'').replace(/\([^)]*\)/g,' ').replace(/[—–-].*$/,' ').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g,'')
  return base.replace(/[^a-z0-9 ]/g,' ').split(/\s+/).filter(w=>w&&!NOISE.has(w)).join('')
 }
-// "https://www.campaignmonitor.com/x" or "campaignmonitor.com" -> "campaignmonitor"
+// "https://www.brightpath.example/x" or "brightpath.example" -> "brightpath"
 export function domainKey(value){
  const v=String(value||'').trim().toLowerCase();if(!v)return ''
  let host=v;try{host=new URL(v.includes('://')?v:`https://${v}`).hostname}catch{return ''}
@@ -47,7 +47,7 @@ export function buildCustomerIndex(accounts,locationNames){
 }
 
 // Best match for a prospect: same website domain, or names that start the same way
-// ("Vanderbilt" matches "Vanderbilt Hospital"; "Campaignmonitor" matches "Campaign Monitor").
+// ("Northfield" matches "Northfield Hospital"; "Brightpath" matches "Bright Path").
 function matchesFor(prospect,index){
  const pk=orgKey(prospect?.name),pd=domainKey(prospect?.website)
  const hits=[]
