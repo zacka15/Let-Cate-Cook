@@ -77,7 +77,7 @@ function Detail({row,listing,profile,facts,working,problem,checks,verify,busy,lo
  </article>
 }
 
-function Cook(){
+export function Cook(){
  const [page,setPage]=useState(0),[query,setQuery]=useState(''),[hits,setHits]=useState<PlaceMatch[]>([])
  const [listing,setListing]=useState<Listing>(),[profile,setProfile]=useState<Profile>(),[radius,setRadius]=useState(10)
  const [busy,setBusy]=useState(''),[error,setError]=useState(''),[notice,setNotice]=useState('')

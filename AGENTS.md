@@ -10,7 +10,7 @@
 
 ## Restaurant preview on main
 
-Start at https://letcatecook.netlify.app/cook/ on the production domain. The original beta remains at the root with a link to this page. Netlify builds main. Check the deployed page before claiming live verification.
+Start at https://letcatecook.netlify.app/cook/ on the production domain. The original beta remains at the root with a link to this page. Netlify tracks main. On December 15, the first preview push (82262a9) was skipped by Netlify, as were three prior production deploys. Check https://app.netlify.com/projects/letcatecook/deploys for the published revision and open the page to confirm. The new page starts with “Find your next catering customer.”
 
 - Edit `src/cook/main.tsx` for the page, `src/cook/plan.ts` for fit, outreach and tasting rules, and `src/cook/style.css` for presentation. Build entries are in `vite.config.ts`.
 - Google Places finds a restaurant by US phone or name. Confirm the location and adjust format, price, event capability and radius. Search only the suggested buyer groups. One lead per available group is highlighted first. Look up public sources for up to three matches. Reoon checks a published address on demand. No sending or private order imports in the preview.
