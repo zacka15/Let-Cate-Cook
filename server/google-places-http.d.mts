@@ -1,1 +1,1 @@
-export function handleGooglePlaces(request:Request,config:{url:string;anonKey:string;serviceKey:string;apiKey:string;env?:Record<string,string|undefined>}):Promise<Response>
+export function handleGooglePlaces(request:Request,config:{url:string;anonKey:string;serviceKey:string;apiKey:string;reoonKey?:string;reoonStore?:unknown;env?:Record<string,string|undefined>}):Promise<Response>

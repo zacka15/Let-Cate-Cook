@@ -3,35 +3,8 @@ import {lookupRestaurant,findRestaurants,searchNearbyOrganizations,searchTerrito
 import {researchProspect,verifyEmail} from './research.mjs'
 import {readCommand,json,STATUS} from './google-places-http.mjs'
 
-// Preview mode: no database. Access is a shared beta code; the monthly cap is a
-// counter in Netlify Blobs, updated with compare-and-swap so two calls can't both
-// take the last unit. Same free-tier caps as the database version.
-const billingMonth=(now=new Date())=>new Intl.DateTimeFormat('en-CA',{timeZone:'America/Los_Angeles',year:'numeric',month:'2-digit'}).format(now)
-
-export function blobReserve(store,caps,{now=()=>new Date(),attempts=8}={}){
- return async sku=>{
-  const key=`${billingMonth(now())}/${sku}`
-  for(let i=0;i<attempts;i++){
-   const current=await store.getWithMetadata(key,{type:'json',consistency:'strong'})
-   const used=Number.isInteger(current?.data?.used)?current.data.used:0
-   if(used>=caps[sku])return false
-   const write=current
-    ?await store.setJSON(key,{used:used+1},{onlyIfMatch:current.etag})
-    :await store.setJSON(key,{used:1},{onlyIfNew:true})
-   if(write.modified)return true
-  }
-  throw new PlacesError('unavailable','Usage limit could not be checked, so Google was not called.')
- }
-}
-
-export async function usageThisMonth(store,now=new Date()){
- const month=billingMonth(now),out={}
- for(const sku of ['nearby_pro','details_enterprise','text_pro','reoon']){const v=await store.get(`${month}/${sku}`,{type:'json',consistency:'strong'});out[sku]=Number.isInteger(v?.used)?v.used:0}
- return out
-}
-
-// Reoon is paid per check: default 300 a month, adjustable with REOON_MONTHLY_CAP.
-export const reoonCap=env=>{const v=Number(env.REOON_MONTHLY_CAP);return Number.isInteger(v)&&v>=0&&v<=10000?v:300}
+import {blobReserve,usageThisMonth,reoonCap} from './usage.mjs'
+export {blobReserve,usageThisMonth,reoonCap} from './usage.mjs'
 
 const digest=value=>createHash('sha256').update(String(value)).digest()
 const codeMatches=(given,expected)=>timingSafeEqual(digest(given),digest(expected))

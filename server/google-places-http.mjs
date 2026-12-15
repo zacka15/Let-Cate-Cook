@@ -1,5 +1,7 @@
 import {createClient} from '@supabase/supabase-js'
 import {buildCustomerIndex} from './customer-keys.mjs'
+import {researchProspect,verifyEmail} from './research.mjs'
+import {blobReserve,reoonCap,reoonUsage} from './usage.mjs'
 import {lookupRestaurant,findRestaurants,searchNearbyOrganizations,searchTerritory,monthlyCaps,PlacesError,SEGMENTS,BUYER_KEYS} from './google-places.mjs'
 
 export const json=(body,status=200)=>new Response(JSON.stringify(body),{status,headers:{'Content-Type':'application/json','Cache-Control':'no-store'}})
@@ -34,7 +36,7 @@ export async function handleGooglePlaces(request,config,{makeClient=createClient
  if(request.headers.get('content-type')?.split(';')[0].trim().toLowerCase()!=='application/json')return json({error:'JSON required'},415)
  let command
  try{command=await readCommand(request)}catch(error){return json({error:error instanceof RangeError?'Request too large':'Invalid Google Places request'},error instanceof RangeError?413:400)}
- if(!config.url||!config.anonKey||!config.serviceKey||!config.apiKey)return json({error:'Google Places is not configured'},503)
+ if(!config.url||!config.anonKey||!config.serviceKey)return json({error:'Team access is not configured'},503)
  let service
  try{
   const caller=makeClient(config.url,config.anonKey,{auth:{persistSession:false,autoRefreshToken:false},global:{headers:{Authorization:authorization}}})
@@ -46,10 +48,10 @@ export async function handleGooglePlaces(request,config,{makeClient=createClient
   if(member.error)return json({error:'Unable to verify team access'},503)
   if(!member.data?.length)return json({error:'Google Places search is for the Cate team'},403)
  }catch{return json({error:'Unable to verify team access'},503)}
- const caps=monthlyCaps(config.env||{})
+ const caps={...monthlyCaps(config.env||{}),reoon:reoonCap(config.env)}
  const reserve=async sku=>{
   const result=await service.rpc('reserve_google_places_call',{target_sku:sku,monthly_cap:caps[sku]})
-  if(result.error)throw new PlacesError('unavailable','Usage limit could not be checked, so Google was not called.')
+  if(result.error||typeof result.data!=='boolean')throw new PlacesError('unavailable','Usage limit could not be checked, so Google was not called.')
   return result.data===true
  }
  try{
@@ -65,9 +67,18 @@ export async function handleGooglePlaces(request,config,{makeClient=createClient
   if(command.action==='usage'){
    const usage=await service.rpc('google_places_usage_this_month')
    if(usage.error)throw new PlacesError('unavailable','Usage could not be loaded.')
-   return json({usage:Object.fromEntries((usage.data||[]).map(r=>[r.sku,r.used])),caps})
+   const reoon=await reoonUsage(config.reoonStore)
+   return json({usage:{...Object.fromEntries((usage.data||[]).map(r=>[r.sku,r.used])),reoon},caps})
   }
+  // Neither command is a coordinate search. Keep these behind membership
+  // validation and reserve credits from the correct provider's counter.
+  if(command.action==='verify'){
+   if(!config.reoonStore)throw new PlacesError('unavailable','Cannot check the verification budget.')
+   return json(await verifyEmail(command.email,{reoonKey:config.reoonKey,fetch,reserve:blobReserve(config.reoonStore,caps)}))
+  }
+  if(!config.apiKey)throw new PlacesError('unavailable','Google Places is not configured')
   const options={apiKey:config.apiKey,fetch,reserve}
+  if(command.action==='research')return json(await researchProspect({placeId:command.placeId},options))
   const center={latitude:command.latitude,longitude:command.longitude}
   const result=command.action==='find'?await findRestaurants(command.query,options)
    :command.action==='restaurant'?{restaurant:await lookup(command.placeId,options)}
@@ -76,6 +87,6 @@ export async function handleGooglePlaces(request,config,{makeClient=createClient
   return json(result)
  }catch(error){
   if(error instanceof PlacesError)return json({error:error.message,code:error.code},STATUS[error.code]||503)
-  return json({error:'Google Places search failed'},503)
+  return json({error:'The provider or usage counter is unavailable. Try again later.'},503)
  }
 }
