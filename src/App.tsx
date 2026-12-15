@@ -4,6 +4,7 @@ import { configured, supabase } from './supabase'
 import { betaCode, cateCustomers, findRestaurants, lookupRestaurant, placesUsage, researchProspect, searchTerritory, verifyEmail, type CateCustomer, type PlaceMatch, type Usage } from './places'
 import { matchCustomer } from '../server/customer-keys.mjs'
 import { clearPreview, store, type Prospect, type Research, type Restaurant } from './store'
+import { mergeResearch, verificationState, panelOnly } from './contactPolicy'
 import { buildStrategy } from './strategy'
 import { BUYERS, GROUPS, fitScore, groupOf, prospectBrief, prospectPlan } from './buyers'
 import { SAMPLE_RESTAURANT, sampleProspects } from './fixtures'
@@ -106,7 +107,7 @@ function Console() {
           <p>Email checks (Reoon): {usage.usage.reoon ?? 0} of {usage.caps.reoon ?? 300}</p>
           <p className="hint">Caps stay under Google's free tier. Calls stop at the cap.</p></div>}
       </section>
-      <section>{current ? <RestaurantDetail key={current.id} restaurant={current} onChanged={() => { void load(); refreshUsage() }} /> : <div className="card muted">Pick a restaurant to see its territory and strategy.</div>}</section>
+      <section>{current ? <RestaurantDetail key={current.id} restaurant={current} refreshUsage={refreshUsage} onChanged={() => { void load(); refreshUsage() }} /> : <div className="card muted">Pick a restaurant to see its territory and strategy.</div>}</section>
     </div>
   </>
 }
@@ -149,7 +150,7 @@ function AddRestaurant({ onAdded }: { onAdded: (id: string) => void }) {
   </form>
 }
 
-function RestaurantDetail({ restaurant: r, onChanged }: { restaurant: Restaurant; onChanged: () => void }) {
+function RestaurantDetail({ restaurant: r, onChanged, refreshUsage }: { refreshUsage: () => void; restaurant: Restaurant; onChanged: () => void }) {
   const [prospects, setProspects] = useState<Prospect[]>([])
   const [radius, setRadius] = useState(10); const [busy, setBusy] = useState(false)
   const [message, setMessage] = useState(''); const [error, setError] = useState('')
@@ -246,14 +247,14 @@ function RestaurantDetail({ restaurant: r, onChanged }: { restaurant: Restaurant
           <td>{BUYERS[p.buyer_type || '']?.label ?? SEGMENT_LABEL[p.segment]}</td><td>{p.distance_miles}</td>
           <td><span className={`fit fit-${p.fit.score >= 70 ? 'high' : p.fit.score >= 50 ? 'mid' : 'low'}`}>{p.fit.score}</span></td>
           <td><select aria-label={`Status for ${p.name}`} value={p.status} onChange={e => setStatus(p, e.target.value)}>{Object.entries(STATUSES).map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></td></tr>
-          {open === p.id && <tr className="plan-row"><td colSpan={5}><ProspectPanel restaurant={r} prospect={p} customer={customerOf(p)} onChanged={loadProspects} /></td></tr>}</Fragment>)}
+          {open === p.id && <tr className="plan-row"><td colSpan={5}><ProspectPanel restaurant={r} refreshUsage={refreshUsage} prospect={p} customer={customerOf(p)} onChanged={loadProspects} /></td></tr>}</Fragment>)}
         {!shown.length && <tr><td colSpan={5} className="muted">No organizations yet.</td></tr>}
       </tbody></table>
     </div>
   </>
 }
 
-function ProspectPanel({ restaurant, prospect, customer, onChanged }: { restaurant: Restaurant; prospect: Prospect; customer?: CateCustomer | null; onChanged: () => void }) {
+function ProspectPanel({ restaurant, prospect, customer, onChanged, refreshUsage }: { refreshUsage: () => void; restaurant: Restaurant; prospect: Prospect; customer?: CateCustomer | null; onChanged: () => void }) {
   const brief = prospectBrief(restaurant, prospect), plan = prospectPlan(restaurant, prospect)
   if (!brief || !plan) return <p className="muted">No plan yet for this kind of organization.</p>
   const a = prospect.research?.assessment
@@ -264,7 +265,7 @@ function ProspectPanel({ restaurant, prospect, customer, onChanged }: { restaura
     {customer
       ? <p className="cust-note"><strong>Already a Cate customer:</strong> orders from {customer.restaurant} ({customer.orders} orders{customer.last ? `, last ${customer.last}` : ''}). No cold outreach or sample drop: offer {restaurant.name} only through an opt-in suggestion or the rotation program.</p>
       : <p><strong>Next:</strong> {brief.move}</p>}
-    <Contacts prospect={prospect} askFor={brief.askFor} onChanged={onChanged} />
+    <Contacts key={prospect.id} refreshUsage={refreshUsage} prospect={prospect} askFor={brief.askFor} onChanged={onChanged} />
     <details className="more"><summary>More</summary>
       {a && a.signals.length > 0 && <><h4>From their website</h4>
         <ul>{a.signals.map(s => <li key={s.kind + s.quote}>{s.weight < 0 ? 'Against: ' : ''}“{s.quote}” <a className="small" href={s.source} target="_blank" rel="noreferrer">source</a></li>)}</ul></>}
@@ -277,31 +278,49 @@ function ProspectPanel({ restaurant, prospect, customer, onChanged }: { restaura
 
 const VERIFY_LABEL: Record<string, string> = { safe: 'Verified', invalid: 'Invalid', disabled: 'Disabled', disposable: 'Disposable', inbox_full: 'Inbox full', catch_all: 'Catch-all (unconfirmed)', role_account: 'Shared inbox', spamtrap: 'Spam trap: do not use', unknown: 'Unknown', pending: 'Still checking' }
 
-function Contacts({ prospect: p, askFor, onChanged }: { prospect: Prospect; askFor: string[]; onChanged: () => void }) {
+function Contacts({ prospect: p, askFor, onChanged, refreshUsage }: { refreshUsage: () => void; prospect: Prospect; askFor: string[]; onChanged: () => void }) {
   const [busy, setBusy] = useState(''); const [error, setError] = useState('')
-  const r = p.research, sample = p.google_place_id.startsWith('SAMPLE_')
+  const [temporary, setTemporary] = useState<Research | null>(null)
+  const r = temporary || p.research, sample = p.google_place_id.startsWith('SAMPLE_')
   async function save(research: Research, safeFound = false) {
+    // On the original Team schema select('*') omits the research column.
+    // Keep results in this panel only until the persistence release.
+    if (panelOnly(store.mode, p)) { setTemporary(research); return }
     const status = ['new', 'researching'].includes(p.status) && (safeFound || research.people.length) ? 'contact_found' : p.status === 'new' ? 'researching' : p.status
     await store.updateProspect(p.id, { research, status }); onChanged()
   }
   async function find() {
     setBusy('find'); setError('')
-    try { const found = await researchProspect(p.google_place_id); await save({ ...found, checked_at: new Date().toISOString(), verified: {} }) }
-    catch (e) { setError(e instanceof Error ? e.message : 'Research failed') } finally { setBusy('') }
+    try { const found = await researchProspect(p.google_place_id); await save(mergeResearch(found, r)) }
+    catch (e) { setError(e instanceof Error ? e.message : 'Research failed') } finally { setBusy(''); refreshUsage() }
   }
   async function verify(email: string) {
     if (!r) return
     setBusy(email); setError('')
-    try { const v = await verifyEmail(email); await save({ ...r, verified: { ...(r.verified || {}), [email]: { status: v.status, safe: v.safe, score: v.score } } }, v.safe) }
-    catch (e) { setError(e instanceof Error ? e.message : 'Verification failed') } finally { setBusy('') }
+    try {
+      const v = await verifyEmail(email)
+      if (v.email.toLowerCase() !== email.toLowerCase()) throw new Error('The verifier returned another address. Check again.')
+      await save({ ...r, verified: { ...(r.verified || {}), [email]: { status: v.status, safe: v.safe, score: v.score } } }, verificationState(v) === 'safe')
+    } catch (e) { setError(e instanceof Error ? e.message : 'Verification failed') } finally { setBusy(''); refreshUsage() }
   }
-  const badge = (email: string) => { const v = r?.verified?.[email]; return v ? <span className={`fit ${v.safe ? 'fit-high' : v.status === 'catch_all' || v.status === 'pending' ? 'fit-mid' : 'fit-low'}`}>{VERIFY_LABEL[v.status] ?? v.status}</span> : <button className="chip small" disabled={!!busy} onClick={() => verify(email)}>{busy === email ? 'Checking…' : 'Verify'}</button> }
+  const badge = (email: string) => {
+    const check = r?.verified?.[email], state = verificationState(check)
+    const retry = state === 'retry'
+    return <>
+      {check && <span className={'fit ' + (state === 'safe' ? 'fit-high' : retry ? 'fit-mid' : 'fit-low')}>
+        {state === 'safe' ? 'Mailbox verified' : check.status === 'safe' ? 'Do not send' : VERIFY_LABEL[check.status] ?? 'Unconfirmed'}
+      </span>}
+      {(!check || retry) && <button className="chip small" disabled={!!busy || sample} onClick={() => verify(email)}>
+        {busy === email ? 'Checking…' : retry ? 'Check again' : 'Verify'}</button>}
+    </>
+  }
   if (!r) return <p className="brief-who"><strong>Contact:</strong> ask for the {askFor.join(' or ')}.{' '}
     <button className="chip small" disabled={!!busy || sample} onClick={find}>{busy === 'find' ? 'Reading their website…' : 'Find contacts'}</button>
     {error && <span className="error" role="alert"> {error}</span>}</p>
   const top = r.people[0], email = top?.email || top?.guesses[0] || r.emails.find(e => e.onDomain && !e.role)?.email || r.emails[0]?.email
   const others = r.people.slice(1), moreEmails = r.emails.filter(e => e.email !== email && (e.onDomain || r.emails.length < 4)).slice(0, 5)
   return <div className="brief-who">
+    {temporary && <p role="status" className="notice">Team saving is unavailable. These results last only while this contact panel is open.</p>}
     <p><strong>Contact:</strong> {top ? <>{top.name}, {top.title}</> : <>ask for the {askFor.join(' or ')}</>}
       {email && <> · {email}{top && !top.email && email === top.guesses[0] ? ' (guessed)' : ''} {badge(email)}</>}
       {!email && r.phones[0] && <> · {r.phones[0]}</>}</p>

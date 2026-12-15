@@ -168,5 +168,5 @@ export async function verifyEmail(email,{reoonKey,fetch=globalThis.fetch,reserve
  if(!r.ok)throw new PlacesError('unavailable','Reoon did not accept the request. Check the key and credits.')
  const j=await r.json().catch(()=>({}))
  const status=['safe','invalid','disabled','disposable','inbox_full','catch_all','role_account','spamtrap','unknown'].includes(j.status)?j.status:'unknown'
- return {email,status,safe:j.is_safe_to_send===true,score:Number.isFinite(j.overall_score)?j.overall_score:null}
+ return {email,status,safe:status==='safe'&&j.is_safe_to_send===true,score:Number.isFinite(j.overall_score)?j.overall_score:null}
 }

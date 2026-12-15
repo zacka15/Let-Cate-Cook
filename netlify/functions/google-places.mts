@@ -13,7 +13,7 @@ export default (request:Request)=>{
  }
  const apiKey=Netlify.env.get('GOOGLE_PLACES_API_KEY')||''
  const serviceKey=Netlify.env.get('SUPABASE_SERVICE_ROLE_KEY')||''
- if(serviceKey)return handleGooglePlaces(request,{url:Netlify.env.get('VITE_SUPABASE_URL')||'',anonKey:Netlify.env.get('VITE_SUPABASE_ANON_KEY')||'',serviceKey,apiKey,env})
+ if(serviceKey)return handleGooglePlaces(request,{url:Netlify.env.get('VITE_SUPABASE_URL')||'',anonKey:Netlify.env.get('VITE_SUPABASE_ANON_KEY')||'',serviceKey,apiKey,reoonStore:getStore('google-places-usage'),reoonKey:Netlify.env.get('REOON_API_KEY'),env})
  return handlePreviewPlaces(request,{apiKey,reoonKey:Netlify.env.get('REOON_API_KEY')||'',accessCode:Netlify.env.get('BETA_ACCESS_CODE')||'',env},{store:getStore('google-places-usage')})
 }
 export const config={path:'/api/places'}
