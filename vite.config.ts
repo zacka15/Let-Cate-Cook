@@ -18,7 +18,7 @@ const devStore = {
 export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, process.cwd(), ['VITE_', 'SUPABASE_', 'GOOGLE_', 'CATE_', 'BETA_', 'REOON_'])
   return {
-    build: { rollupOptions: { input: { index: 'index.html', cook: 'cook/index.html' } } },
+    build: { rollupOptions: { input: { index: 'index.html', cook: 'cook/index.html' }, output: { manualChunks: id => id.includes('@supabase') ? 'supabase' : id.includes('node_modules/react') ? 'react' : undefined } } },
     plugins: [react(), {
       name: 'local-api',
       configureServer(server) {

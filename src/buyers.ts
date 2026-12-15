@@ -86,6 +86,11 @@ export const BUYERS: Record<string, Buyer> = {
     bookers: ['Venue Manager', 'Events Director', 'Sales Manager'],
     opener: 'Apply to the venue’s preferred caterer list; offer a tasting for their sales team.', timing: 'Pitch in winter, before the spring and fall event seasons.',
     why: 'One preferred-caterer listing can send many events a year.' },
+  wedding_venue: { label: 'Wedding venue', cateringScore: 32, size: 'large', tierFit: ['20_to_45', 'over_45'], serviceFit: ['buffet', 'full_service'],
+    occasions: ['Weddings', 'Rehearsal dinners', 'Engagement parties', 'Bridal showers'],
+    bookers: ['Venue Coordinator', 'Owner', 'Sales Manager'],
+    opener: 'Ask to join the preferred-caterer list; offer the coordinator a tasting.', timing: 'Pitch in winter, before spring and fall wedding season.',
+    why: 'Venues that allow outside catering refer couples to a short list of caterers.' },
   athletics: { label: 'Athletics team', cateringScore: 26, size: 'medium', tierFit: ['under_20', '20_to_45'], serviceFit: ['drop_off', 'buffet', 'boxed'],
     occasions: ['Team meals before and after games', 'Tournament weekends', 'End-of-season banquets', 'Booster club events'],
     bookers: ['Team Manager', 'Head Coach', 'Athletic Director', 'Booster Club President'],
@@ -115,7 +120,7 @@ const STYLE_WEIGHT: Record<string, { upscale: number; casual: number }> = {
   insurance_agency: { upscale: 0, casual: 4 }, real_estate_office: { upscale: 4, casual: 4 }, bank: { upscale: 2, casual: 2 },
   car_dealer: { upscale: -4, casual: 8 }, medical_practice: { upscale: -2, casual: 8 }, dental_office: { upscale: -4, casual: 6 },
   hospital: { upscale: -6, casual: 8 }, physical_therapy: { upscale: -10, casual: 4 }, school: { upscale: -14, casual: 10 },
-  university: { upscale: 0, casual: 6 }, church: { upscale: -10, casual: 8 }, hotel: { upscale: 8, casual: -4 }, event_venue: { upscale: 8, casual: -6 },
+  university: { upscale: 0, casual: 6 }, church: { upscale: -10, casual: 8 }, hotel: { upscale: 8, casual: -4 }, event_venue: { upscale: 8, casual: -6 }, wedding_venue: { upscale: 10, casual: -6 },
 }
 
 // Restaurant-specific angle for each buyer type.
@@ -149,7 +154,7 @@ export function fitScore(r: Restaurant, p: Prospect): Fit {
   const profile = restaurantProfile(r), weight = STYLE_WEIGHT[p.buyer_type || '']
   if (weight && profile.style !== 'mid') {
     const w = weight[profile.style]; score += w
-    if (w >= 8) reasons.unshift(`Strong match for an ${profile.label}: ${angle(profile, p.buyer_type || '', r.name) ?? 'they buy at this level.'}`)
+    if (w >= 8) reasons.unshift(`Strong match for an ${profile.label}: this kind of organization usually buys at your level.`)
     else if (w <= -8) reasons.unshift(`Weaker match for an ${profile.label}: this kind of organization usually spends less per person.`)
   }
   const sizePts = { small: 4, medium: 8, large: 12 }[b.size]; score += sizePts
@@ -233,7 +238,7 @@ export function prospectBrief(r: Restaurant, p: Prospect): Brief | null {
   if (a && a.buys_food !== 'unknown') reasons.push(a.summary.split(/(?<=\.)\s/)[0])
   else if (a?.site_mismatch || a?.located_elsewhere) reasons.push(a.summary.split(/(?<=\.)\s/)[0])
   // Plain facts, not pitch copy: what this kind of organization usually orders.
-  reasons.push(`Usually orders for: ${b.occasions.slice(0, 3).map((o, i) => i ? o.charAt(0).toLowerCase() + o.slice(1) : o).join(', ')}.`)
+  reasons.push(`Usually orders for: ${b.occasions.slice(0, 3).map((o, i) => i && !/^[A-Z]{2}/.test(o) ? o.charAt(0).toLowerCase() + o.slice(1) : o).join(', ')}.`)
   const facts = [`${p.distance_miles} mi`, b.label]
   if (b.size === 'large') facts.push('Large')
   const warnings: string[] = []
@@ -253,7 +258,7 @@ export const GROUPS: Array<{ key: string; label: string; types: string[] }> = [
   { key: 'offices', label: 'Corporate & offices', types: ['corporate_office', 'law_firm', 'accounting_firm', 'insurance_agency', 'real_estate_office', 'bank', 'car_dealer'] },
   { key: 'healthcare', label: 'Healthcare', types: ['medical_practice', 'dental_office', 'physical_therapy'] },
   { key: 'hospitals', label: 'Hospitals', types: ['hospital'] },
-  { key: 'partnerships', label: 'Partnerships', types: ['hotel', 'event_venue', 'university'] },
+  { key: 'partnerships', label: 'Partnerships', types: ['hotel', 'event_venue', 'wedding_venue', 'university'] },
   { key: 'athletics', label: 'Athletics teams', types: ['athletics'] },
   { key: 'schools', label: 'Schools & churches', types: ['school', 'church'] },
 ]
