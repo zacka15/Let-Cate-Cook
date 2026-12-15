@@ -34,6 +34,7 @@ Online orders can replace existing calls. Measure incremental business separatel
 | `feat/relationship-follow-ups` | The full working version. Includes PR #2, the sales desk, history, research and approval controls. No patch needs to be applied. |
 | Local verification | 110 tests passed using fixtures, mocked providers and PGlite. TypeScript, the Vite build, strict lint and Netlify function bundling passed. The two-kitchen demo passed at desktop and mobile widths through approval, paid order attribution and reload. |
 | Release | Review branch only. Team staging, real provider calls, mailbox access and portfolio capacity are still unverified. |
+| Review link | Netlify branch deploy of `feat/relationship-follow-ups`: https://feat-relationship-follow-ups--letcatecook.netlify.app (Preview mode, fictional demo data). `main` and letcatecook.netlify.app are unchanged. No pull request yet. |
 
 For a fresh checkout run `git clone --branch feat/relationship-follow-ups https://github.com/zacka15/Let-Cate-Cook.git`. If you already have a clone, fetch it and switch to the feature branch after preserving any local changes. Check for `src/SalesDesk.tsx` and three migrations. The earlier cumulative patch predates PR #2.
 
