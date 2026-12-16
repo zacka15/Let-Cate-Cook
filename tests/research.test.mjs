@@ -117,3 +117,9 @@ test('ambiguous first names and initials never generate a shared guess',async()=
  assert.ok(guesses.includes('ana.park@firm.test'))
  assert.ok(!guesses.includes('ana@firm.test')&&!guesses.includes('apark@firm.test'))
 })
+
+test('degrees and ownership prose cannot generate a named lead or borrow the next staff member',()=>{
+ const html='<p>Business Administration</p><p>Owner</p><p>Information Technology</p><p>Ownership</p><p>West Hall</p><p>Every owner should apply</p><p>Business Administration, Owner</p><p>Jane Doe</p><p>Office Manager</p><p>Director of Events: Linda Park</p>'
+ const found=extractContacts([{url:'https://campus.test/',html}],'campus.test')
+ assert.deepEqual(found.people.map(p=>[p.name,p.title]),[['Jane Doe','Office Manager'],['Linda Park','Director Of Events']])
+})

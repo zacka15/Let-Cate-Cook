@@ -64,7 +64,7 @@ export function pageText(html){
 }
 
 const NAME=/\b([A-Z][a-z’'-]+(?: [A-Z]\.)?(?: [A-Z][a-z’'-]+){1,2})\b/
-const ORG_WORDS=/\b(Law|Firm|LLC|LLP|PLLC|Inc|Group|Company|Co|Center|Centre|Clinic|Office|Offices|Associates|Partners|Hotel|Church|School|University|Hospital|Medical|Dental|Health|Bank|Insurance|Realty|Venue|Studio|Services|Solutions|Chicago|Nashville|Street|Suite|Floor)\b/
+const ORG_WORDS=/\b(Business|Administration|Admissions?|Science|Accounting|Studies|Education|Criminal|Technology|Engineering|Student|Programs?|Degree|Resources|Support|Information|Campus|Careers?|Department|Management|Policy|Privacy|Terms|Development|Leadership|Team|Marketing|Online|Operations|Community|Public|Ownership|Property|Law|Firm|LLC|LLP|PLLC|Inc|Group|Company|Co|Center|Centre|Clinic|Office|Offices|Associates|Partners|Hotel|Church|School|University|Hospital|Medical|Dental|Health|Bank|Insurance|Realty|Venue|Studio|Services|Solutions|Chicago|Nashville|Street|Suite|Floor)\b/
 const US_STATES=/\b(Alabama|Alaska|Arizona|Arkansas|California|Colorado|Connecticut|Delaware|Florida|Georgia|Hawaii|Idaho|Illinois|Indiana|Iowa|Kansas|Kentucky|Louisiana|Maine|Maryland|Massachusetts|Michigan|Minnesota|Mississippi|Missouri|Montana|Nebraska|Nevada|Ohio|Oklahoma|Oregon|Pennsylvania|Tennessee|Texas|Utah|Vermont|Virginia|Washington|Wisconsin|Wyoming)\b/
 const NOT_NAMES=/^(In|At|Of|For|With|From|And|To|By|On|Serving|Located|Visit|Call|Your|Office|Practice|Executive|Events?|Director|Manager|Sales|General|Managing|Human|Contact|About|Our|The|Meet|Read|Learn|Main|Front|Group|Private|Client|Patient|New|Get|View|Click|Call|Email|Phone|Fax|Suite|Street|Avenue|Chicago|Nashville)\b/
 
@@ -80,10 +80,18 @@ export function extractContacts(pages,domain){
   lines.forEach((line,i)=>{
    const lower=line.toLowerCase()
    if(line.length>160)return
-   const title=BOOKER_TITLES.find(t=>lower.includes(t));if(!title)return
-   // Name on the same line ("Jane Doe, Office Manager") or the line just above or below.
-   for(const candidate of [line,lines[i-1]||'',lines[i+1]||'']){
-    const m=candidate.match(NAME)
+   const title=BOOKER_TITLES.find(t=>new RegExp('\\b'+t+'\\b').test(lower));if(!title)return
+   // Only use adjacent lines for a standalone title. Degree names, navigation
+   // and prose mentioning a business owner must not generate personal emails.
+   const trim=s=>s.replace(/^[,:\s|–—-]+|[,:\s|–—-]+$/g,'')
+   const pos=lower.indexOf(title)
+   const before=trim(line.slice(0,pos)),after=trim(line.slice(pos+title.length))
+   const adjacent=!before&&!after
+   const candidates=adjacent?[lines[i-1]||'',lines[i+1]||'']:[before||after]
+   for(const candidate of candidates){
+    const value=trim(candidate).replace(/^(Dr|Ms|Mr|Mrs)\. /,'')
+    const m=value.match(NAME)
+    if(!m||m[1]!==value)continue
     if(m&&!NOT_NAMES.test(m[1])&&!ORG_WORDS.test(m[1])&&!US_STATES.test(m[1])&&!BOOKER_TITLES.some(t=>m[1].toLowerCase().includes(t))&&m[1].split(' ').length<=3){
      if(!people.some(p=>p.name===m[1]))people.push({name:m[1],title:title.replace(/\b\w/g,c=>c.toUpperCase()),source:url,line:line.slice(0,140)})
      break
