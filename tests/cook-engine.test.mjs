@@ -191,3 +191,17 @@ test('unrelated domain is not validated by a corporate reference in the title',a
  const a=assessOrganization({name:'Fiction of the Library',website:url,pages:[{url,html:'<title>Apparel - Fiction of the Library</title>'}]})
  assert.ok(a.site_mismatch)
 })
+
+test('campus initials, co-branded hospitals and system departments share one local record',()=>{
+ const names=['North Coast University','NCU Alumni Association','NCU Science Annex','Field Center @ NCU ARB','Parent Ridgepoint Regional Hospital','Ridgepoint Hospital','Med Center CCU','Med Center Health Lung Program','South tower Med center- Labor','The Medical Center - NCU Sciences']
+ const rows=scoreLeads(listing,inferProfile(listing),names.map((name,i)=>({...lead('t'+i,i<4||i===9?'university':'hospital',1),name,address:i===7?'22 Test, Ste 1, River City, KY 12345, USA':'11 Test, River City, KY 12345, USA'})),{},10).rows
+ assert.deepEqual(rows.map(r=>r.locations.length).sort(),[2,4,4])
+})
+
+test('structured staff records still require a named person and role',async()=>{
+ const {extractContacts}=await import('../server/research.mjs')
+ const html='<script type="application/ld+json">'+JSON.stringify([{'@type':'Person',name:'Ana Park',jobTitle:'HR Manager',email:'ana.park@firm.test'},{'@type':'Organization',name:'Test Firm',jobTitle:'Office Manager'}])+'</script>'
+ const r=extractContacts([{url:source,html}],'firm.test')
+ assert.deepEqual(r.people.map(p=>p.name),['Ana Park'])
+ assert.equal(r.emails[0].email,'ana.park@firm.test')
+})

@@ -16,7 +16,7 @@ const MAX_BYTES=400_000
 
 // Titles that usually book catering, best first.
 export const BOOKER_TITLES=[
- 'director of people and culture','human resources director','hr director','hr coordinator','hr business partner','people operations manager','events director','special events manager','event planner','administrative coordinator','department administrator','director of catering','director of special events','office coordinator','director of operations','workplace manager','workplace coordinator','executive administrator','director of administration','director of human resources','closing coordinator','escrow officer','dental office manager','office manager','practice manager','practice administrator','firm administrator','office administrator','executive assistant',
+ 'director of people and culture','human resources director','hr director','hr coordinator','hr business partner','people operations manager','events director','special events manager','event planner','administrative coordinator','department administrator','director of catering','director of special events','chief people officer','human resources coordinator','hr generalist','human resources generalist','people operations coordinator','workplace experience manager','administrative services manager','office supervisor','coordinator of events','event services manager','community relations manager','employee engagement manager','director of marketing','operations coordinator','administrative manager','business office manager','executive director','office coordinator','director of operations','workplace manager','workplace coordinator','executive administrator','director of administration','director of human resources','closing coordinator','escrow officer','dental office manager','office manager','practice manager','practice administrator','firm administrator','office administrator','executive assistant',
  'administrative assistant','events coordinator','event coordinator','event manager','events manager','director of events',
  'catering manager','director of sales','group sales manager','sales manager','hospitality coordinator','church administrator',
  'operations manager','workplace experience','facilities manager','hr manager','human resources manager','marketing coordinator',
@@ -69,14 +69,35 @@ const ORG_WORDS=/\b(Business|Administration|Admissions?|Science|Accounting|Studi
 const US_STATES=/\b(Alabama|Alaska|Arizona|Arkansas|California|Colorado|Connecticut|Delaware|Florida|Georgia|Hawaii|Idaho|Illinois|Indiana|Iowa|Kansas|Kentucky|Louisiana|Maine|Maryland|Massachusetts|Michigan|Minnesota|Mississippi|Missouri|Montana|Nebraska|Nevada|Ohio|Oklahoma|Oregon|Pennsylvania|Tennessee|Texas|Utah|Vermont|Virginia|Washington|Wisconsin|Wyoming)\b/
 const NOT_NAMES=/^(In|At|Of|For|With|From|And|To|By|On|Serving|Located|Visit|Call|Your|Office|Practice|Executive|Events?|Director|Manager|Sales|General|Managing|Human|Contact|About|Our|The|Meet|Read|Learn|Main|Front|Group|Private|Client|Patient|New|Get|View|Click|Call|Email|Phone|Fax|Suite|Street|Avenue|Chicago|Nashville)\b/
 
+// Official directories sometimes publish a Person record instead of visible
+// staff cards. Only read explicit Person fields and apply the same role and name checks.
+function staffRecords(html){
+ const records=[]
+ function visit(value,depth){
+  if(!value||typeof value!=='object'||depth>6||records.length>=50)return
+  if([value['@type']].flat().includes('Person')&&typeof value.name==='string'&&typeof value.jobTitle==='string'){
+    const name=value.name.trim(),title=value.jobTitle.trim()
+    if(name.length<=80&&title.length<=90&&BOOKER_TITLES.includes(title.toLowerCase())){
+      records.push(name+' | '+title)
+      if(typeof value.email==='string'&&/^(mailto:)?[\w.+-]+@[\w.-]+\.[a-z]{2,}$/i.test(value.email))records.push(value.email.replace(/^mailto:/i,''))
+    }
+  }
+  for(const item of Object.values(value))visit(item,depth+1)
+ }
+ for(const match of html.matchAll(/<script\b[^>]*type=["']application\/ld\+json["'][^>]*>([\s\S]*?)<\/script>/gi)){
+   try{visit(JSON.parse(match[1]),0)}catch{continue}
+ }
+ return records
+}
 export function extractContacts(pages,domain){
  const emails=new Map(),phones=new Set(),people=[]
  for(const {url,html} of pages){
   for(const m of html.matchAll(/mailto:([^"'?\s>]+)/gi)){
    try{emails.set(decodeURIComponent(m[1]).toLowerCase(),url)}catch{continue}
   }
-  const lines=pageText(html).map(line=>line.replace(/\s*[|·–—,:-]?\s*[\w.+-]+@[\w.-]+\.[a-z]{2,}$/i,'').trim()).filter(Boolean)
-  for(const line of pageText(html)){
+  const rawLines=[...pageText(html),...staffRecords(html)]
+  const lines=rawLines.map(line=>line.replace(/\s*[|·–—,:-]?\s*[\w.+-]+@[\w.-]+\.[a-z]{2,}$/i,'').trim()).filter(Boolean)
+  for(const line of rawLines){
    for(const m of line.matchAll(/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g))emails.set(m[0].toLowerCase(),url)
    for(const m of line.matchAll(/(?:\+1[\s.-]?)?\(?\b\d{3}\)?[\s.-]\d{3}[\s.-]\d{4}\b/g))phones.add(m[0].trim())
   }
@@ -155,6 +176,17 @@ export async function researchProspect({placeId},{apiKey,fetch=globalThis.fetch,
  // Look one level deeper for named staff bios linked by official directories.
  // Avoid repeating an already fetched page or following off-domain profiles.
  const bios=new Set()
+ // Institutions often put a staff directory one level below About or Contact.
+ for(const page of pages.slice(1)){
+  for(const m of page.html.matchAll(/<a\b[^>]*href=["']([^"'#]+)["'][^>]*>([\s\S]*?)<\/a>/gi)){
+   if(bios.size>=2)break
+   try{
+    const link=new URL(decode(m[1]),page.url)
+    if(link.origin!==new URL(home.url).origin||link.search||pages.some(p=>p.url===link.href))continue
+    if(/staff.directory|human.resources|leadership.team|meet.our.team|our.people|event.staff|administrative.staff|office.staff/i.test(link.pathname+' '+m[2]))bios.add(link.href)
+   }catch{continue}
+  }
+ }
  const directory=extractContacts(pages,domain)
  const missing=directory.people.filter(p=>!directory.emails.some(e=>Object.values(personalForms(p.name)).some(local=>e.email===local+'@'+domain)))
  for(const page of pages){

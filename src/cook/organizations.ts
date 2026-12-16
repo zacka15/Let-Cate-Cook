@@ -32,20 +32,43 @@ export function organizations(listing:Listing,leads:Lead[],facts:Record<string,R
     set.add(name);alias.set(key,set)
   }
  }
+ // Campus initials are only resolved against unambiguous full school names.
+ const campuses=new Map<string,Set<string>>()
+ for(const l of valid){
+  const name=root(l)
+  if(!/\b(university|college)$/.test(name))continue
+  const key=acronym(name)
+  if(key.length<3)continue
+  const names=campuses.get(key)??new Set<string>()
+  names.add(name);campuses.set(key,names)
+ }
  const groups=new Map<string,Lead[]>()
  for(const l of valid){
   let key=root(l)
   if(!key)key=l.placeId
   const first=key.split(' ')[0],matches=alias.get(first)
   if(matches?.size===1&&(key===first||/^[A-Z]{3,6}\b/.test(l.name)))key=[...matches][0]
-  if(/^med center\b/.test(key)&&l.buyerType==='hospital')key='med center '+clean(l.address.split(',')[1]||'')
+  const city=clean(l.address.split(',').map(x=>x.trim()).filter(Boolean).reverse().find((_,i,a)=>i>0&&/^[A-Z]{2}\s+\d{5}/.test(a[i-1]))||l.address.split(',')[1]||'')
+  const full=clean(l.name)
+  const medical=/^(?:the )?med(?:ical)? center\b/.test(full)||/\btower med center\b/.test(full)
+  if(medical&&['hospital','university','medical_practice','corporate_office','health_admin'].includes(l.buyerType)){
+   key='med center '+city
+  }else if(/\bhospital\b/.test(full)&&l.buyerType==='hospital'){
+   // A parent brand may precede the local hospital name.
+   const brand=full.match(/\b([a-z]{5,}) (?:regional )?hospital\b/)?.[1]
+   if(brand&&!/^(general|regional|county|memorial|community|children|childrens|specialty|veterinary|health|animal|state|medical|rehabilitation|surgical|teaching|university)$/.test(brand))key='hospital '+brand+' '+city
+  }else if(l.buyerType==='university'||l.buyerType==='school'||l.buyerType==='athletics'){
+   const initials=l.name.match(/(?:^|@\s*)([A-Z]{3,6})\b/)?.[1]?.toLowerCase()
+   const names=initials&&campuses.get(initials)
+   if(names&&names.size===1)key=[...names][0]
+  }
   if(!key||/^(bank|university|college|hospital|clinic|community bank)$/.test(key))key=l.placeId
   const group=groups.get(key)??[]
   group.push(l);groups.set(key,group)
  }
  return [...groups.values()].filter(group=>!group.some(l=>customers.some(c=>c.placeId===l.placeId)||matchCustomer({name:l.name,website:facts[l.placeId]?.assessment?.site_mismatch?'':facts[l.placeId]?.website},customers))).map(group=>{
    // Prefer the parent listing to a branch, abbreviation or building.
-   const weight=(l:Lead)=>Number(clean(l.name)===root(l)&&l.name.length>6)*3+Number(/headquarters|main campus/i.test(l.name))*2-Number(/^[A-Z]{3,6}\b/.test(l.name))
+   const weight=(l:Lead)=>Number(clean(l.name)===root(l)&&l.name.length>6)*3+Number(/headquarters|main campus|regional hospital|^med center health\b/i.test(l.name))*4+Number(/^(?:the )?med(?:ical)? center\b/i.test(l.name))*2-Number(/^[A-Z]{3,6}\b/.test(l.name))
    group.sort((a,b)=>weight(b)-weight(a)||a.distanceMiles-b.distanceMiles)
    return group
  })

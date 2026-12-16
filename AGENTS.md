@@ -14,7 +14,7 @@
 
 - The preview groups likely branches and initials, excludes food vendors, ranks by reach and reported staff, and checks a published contact via Reoon for each eligible organization in the top 25 or 50. Only a sourced named address with both safe flags exports. No guesses are ready to send. Keep public data separate from private history.
 - See src/cook/organizations.ts, actions.ts and team.ts. Authenticated users check known orders and contacted pipeline accounts and can insert a new prospect for an onboarded location. Gmail and complete prior-mail checks require the private Cate contract in docs/ROADMAP.md. No database change, no sends. Public preview has no customer history.
-- 88 tests passed locally. Verify production, audit grouped aliases privately and measure named contact yield. Ranking is a heuristic.
+- The first live check found one safe email in 25 organizations. Added nested directory and structured staff parsing, campus initials, co-branded hospital and department grouping after that check. 90 tests passed. Verify production, audit grouped aliases privately and measure named contact yield. Ranking is a heuristic.
 
 ## Restaurant preview on main
 

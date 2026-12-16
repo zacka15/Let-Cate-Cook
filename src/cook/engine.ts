@@ -91,7 +91,9 @@ export function scoreLeads(listing: Listing, p: Profile, leads: Lead[], facts: R
   const r = asRestaurant(listing, p)
   const rows:Scored[]=[]
   for (const locations of organizations(listing,leads,facts,radius,customers)) {
-    const lead=locations[0]
+    const first=locations[0]
+    const system=first.name.match(/^(?:the )?(?:medical|med) center health\b/i)?.[0]
+    const lead=system&&locations.length>1?{...first,name:system}:first
     const prospect = asProspect(lead, facts[lead.placeId])
     const fit = fitScore(r, prospect)
     const opp=opportunity(r,prospect,fit.score)
