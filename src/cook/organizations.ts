@@ -23,6 +23,8 @@ export function organizations(listing:Listing,leads:Lead[],facts:Record<string,R
    seen.add(l.placeId)
    return true
  })
+ const local=clean(listing.address.split(',')[1]||'')
+ const known=new Set(valid.map(root))
  const alias=new Map<string,Set<string>>()
  for(const l of valid){
   const name=root(l)
@@ -59,6 +61,10 @@ export function organizations(listing:Listing,leads:Lead[],facts:Record<string,R
  for(const l of valid){
   let key=root(l)
   if(!key)key=l.placeId
+  if(local&&key.endsWith(' of '+local)){
+   const short=key.slice(0,-(local.length+4))
+   if(short.length>=6&&known.has(short))key=short
+  }
   const first=key.split(' ')[0],matches=alias.get(first)
   if(matches?.size===1&&(key===first||/^[A-Z]{3,6}\b/.test(l.name)))key=[...matches][0]
   const city=clean(l.address.split(',').map(x=>x.trim()).filter(Boolean).reverse().find((_,i,a)=>i>0&&/^[A-Z]{2}\s+\d{5}/.test(a[i-1]))||l.address.split(',')[1]||'')
@@ -71,7 +77,7 @@ export function organizations(listing:Listing,leads:Lead[],facts:Record<string,R
    const brand=full.match(/\b([a-z]{5,}) (?:regional )?hospital\b/)?.[1]
    if(brand&&!/^(general|regional|county|memorial|community|children|childrens|specialty|veterinary|health|animal|state|medical|rehabilitation|surgical|teaching|university)$/.test(brand))key='hospital '+brand+' '+city
   }else if(l.buyerType==='university'||l.buyerType==='school'||l.buyerType==='athletics'){
-   const initials=l.name.match(/(?:^|@\s*)([A-Z]{3,6})\b/)?.[1]?.toLowerCase()
+   const initials=(l.name.match(/@\s*([A-Z]{3,6})\b/)||l.name.match(/^([A-Z]{3,6})\b/))?.[1]?.toLowerCase()
    const resolved=campusNames.get(initials||acronym(root(l)))
    if(resolved&&(initials||campuses.get(acronym(root(l)))?.has(root(l))))key=resolved
   }

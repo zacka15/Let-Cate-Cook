@@ -207,7 +207,7 @@ test('structured staff records still require a named person and role',async()=>{
 })
 
 test('an abbreviated state on an outlying farm does not break a campus acronym',()=>{
- const names=['Western Example University','Western Ee University Farm','WEU Alumni','Center @ WEU AREC','WEU Agriculture Center']
+ const names=['Western Example University','Western Ee University Farm','WEU Alumni','ABC Center @ WEU AREC','WEU Agriculture Center']
  const results=scoreLeads(listing,inferProfile(listing),names.map((name,i)=>({...lead('u'+i,'university',2),name})),{},10)
  assert.equal(results.rows.length,1)
  assert.equal(results.rows[0].locations.length,5)
@@ -216,4 +216,10 @@ test('unrelated universities with the same initials stay separate',()=>{
  const names=['Western Example University','West Elm University','WEU Office']
  const results=scoreLeads(listing,inferProfile(listing),names.map((name,i)=>({...lead('u'+i,'university',2),name})),{},10)
  assert.equal(results.rows.length,3)
+})
+
+test('local school suffix is dropped only if the base organization is also listed',()=>{
+ const names=['New Heights Academy of Nashville','New Heights Academy','New Heights Academy of West City']
+ const rows=scoreLeads(listing,inferProfile(listing),names.map((name,i)=>({...lead('s'+i,'school',1),name})),{},10).rows
+ assert.deepEqual(rows.map(r=>r.locations.length).sort(),[1,2])
 })
