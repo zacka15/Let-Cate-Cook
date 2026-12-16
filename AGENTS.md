@@ -24,7 +24,8 @@ Start at https://letcatecook.netlify.app/cook/ on the production domain. The ori
 - See src/cook/engine.ts for up to three distinct must-win picks. Repeat orders favor meal evidence then suitable office lunches, account value favors referral or scale evidence, first order favors reachability. Strong fits fill open slots. Confirm contact authority and local need.
 - Sample priority remains separate. Specialty offices need group size or strong meal evidence. Check holds before any food commitment. The location diagram uses coordinates and a separate Google Maps view. The handoff downloads locally.
 - Prior order patterns inform the office rule and repeat customer review. No raw Toast data enters the preview. The original team workflow pauses recommendations on history failure. See CATERING-ATTRIBUTION.md before measuring conversion.
-- Validation before push: ten isolated logic checks with mocked services and simplified profile/contact inputs. Local environment disconnected before final full build. Verify production revision, run the Node suite, typecheck, lint and test one fresh phone search before relying on the release. No database or billing changes.
+- December 15 after d449215. Office searches include dental practices. Group, buyer type, contact status and text filters compose. Website research applies to visible results and follows up to three staff bios. Google search opens externally. Web matches typed by the operator require an official source URL and personal address matching the name and domain. Treat the source as user-provided. Reoon confirms deliverability only. No auto-send.
+- Recovered workspace, passed the production build, lint and 82 Node tests including office and contact regressions. Recheck tests and production revision when resuming. No database or billing changes.
 
 ## Historical operator context
 

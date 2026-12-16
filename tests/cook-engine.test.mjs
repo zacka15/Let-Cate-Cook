@@ -10,8 +10,8 @@ import { join } from 'node:path'
 
 const dir = mkdtempSync(join(tmpdir(), 'cook-'))
 await build({ entryPoints: ['src/cook/engine.ts', 'src/cook/plan.ts'], bundle: true, format: 'esm', platform: 'node', outdir: dir, logLevel: 'silent' })
-const { verticalFits, scoreLeads, VERTICALS } = await import(pathToFileURL(join(dir, 'engine.js')).href)
-const { inferProfile, contactOptions, canCheck } = await import(pathToFileURL(join(dir, 'plan.js')).href)
+const { searchTypes, buyerCounts, inVertical, verticalFits, scoreLeads, VERTICALS } = await import(pathToFileURL(join(dir, 'engine.js')).href)
+const { webMatch, inferProfile, contactOptions, canCheck } = await import(pathToFileURL(join(dir, 'plan.js')).href)
 
 const listing = { placeId: 'r1', name: 'Fictional Trattoria', address: '1 Main St, Nashville, TN 37214, USA', location: { latitude: 36.17, longitude: -86.68 },
   primaryType: 'italian_restaurant', types: ['italian_restaurant', 'restaurant'], businessStatus: 'OPERATIONAL', phone: '', website: '', mapsUrl: '', hours: [], priceLevel: 'PRICE_LEVEL_MODERATE', priceRange: null }
@@ -117,4 +117,22 @@ test('balanced plates improve team fit without inventing a buffet service',()=>{
  assert.equal(score(true).rows[0].score-score(false).rows[0].score,8)
  assert.match(score(true).rows[0].breakdown,/team menu/)
  assert.ok(!score(true).restaurant.service_types.includes('buffet'))
+})
+
+test('professional offices support separate tags including dentists with no duplicate lookup',()=>{
+ const types=searchTypes(['offices','healthcare'])
+ assert.equal(types.filter(x=>x==='dental_office').length,1)
+ const keys=['law_firm','dental_office','title_closing','insurance_agency','corporate_office']
+ assert.ok(keys.every(k=>searchTypes(['offices']).includes(k)))
+ const rows=scoreLeads(listing,inferProfile(listing),[...keys,'hospital'].map(k=>lead(k,k,1)),{},5).rows
+ const offices=rows.filter(x=>inVertical(x,'offices'))
+ assert.deepEqual(buyerCounts(offices).map(([k])=>k).sort(),keys.sort())
+ assert.ok(inVertical(offices.find(x=>x.lead.buyerType==='dental_office'),'healthcare'))
+})
+test('manual Reoon requires named personal work address and an official source',()=>{
+ const input={name:'Ana Park',email:'ana.park@firm.test',source}
+ assert.ok(webMatch(research,input))
+ for(const change of [{name:'Business Administration'},{source:'https://firm.test.bad.test'},{email:'info@firm.test'},{email:'tom@firm.test'},{email:'ana.park@wrong.test'}])
+   assert.ok(!webMatch(research,{...input,...change}))
+ assert.ok(!webMatch({...research,assessment:{site_mismatch:true}},input))
 })

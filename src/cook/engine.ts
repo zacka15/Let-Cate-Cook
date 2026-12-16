@@ -152,3 +152,21 @@ export function mustWin(rows:Scored[]){
   }
   return picks
 }
+
+export function inVertical(row:Scored,key:string){
+  if(!key||row.vertical?.key===key)return true
+  // Medical offices also appear in the office drill-down. Never duplicate a place.
+  return key==='offices'&&['medical_practice','dental_office','physical_therapy'].includes(row.lead.buyerType)
+}
+export function buyerCounts(rows:Scored[]){
+ const counts=new Map<string,number>()
+ for(const {lead} of rows)counts.set(lead.buyerType,(counts.get(lead.buyerType)||0)+1)
+ return [...counts].sort(([a],[b])=>BUYERS[a].label.localeCompare(BUYERS[b].label))
+}
+
+export function searchTypes(chosen:string[]){
+ const types=VERTICALS.filter(v=>chosen.includes(v.key)).flatMap(v=>v.types)
+ if(chosen.includes('offices'))types.push('dental_office')
+ // Let a specific professional listing win over a generic HQ result.
+ return [...new Set(types)].sort((a,b)=>Number(a==='corporate_office')-Number(b==='corporate_office'))
+}

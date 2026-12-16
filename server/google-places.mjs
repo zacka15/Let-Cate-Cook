@@ -163,7 +163,7 @@ export async function searchTerritory({center,radiusMiles,buyerTypes=standardKey
  const dLat=radiusMiles/69.0,dLng=radiusMiles/(69.0*Math.max(0.2,Math.cos(origin.latitude*Math.PI/180)))
  const rectangle={low:{latitude:origin.latitude-dLat,longitude:origin.longitude-dLng},high:{latitude:origin.latitude+dLat,longitude:origin.longitude+dLng}}
  const found=new Map(),warnings=[]
- for(const buyer of [...ownerTypes,...BUYER_TYPES].filter(b=>buyerTypes.includes(b.key))){
+ for(const buyer of [...ownerTypes,...BUYER_TYPES].filter(b=>buyerTypes.includes(b.key)).sort((a,b)=>Number(a.key==='corporate_office')-Number(b.key==='corporate_office'))){
   let body
   try{
    body=await call(`${PLACES_ORIGIN}/v1/places:searchText`,{method:'POST',headers:{'Content-Type':'application/json','X-Goog-Api-Key':apiKey,'X-Goog-FieldMask':NEARBY_FIELDS},

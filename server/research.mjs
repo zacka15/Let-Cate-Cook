@@ -16,7 +16,7 @@ const MAX_BYTES=400_000
 
 // Titles that usually book catering, best first.
 export const BOOKER_TITLES=[
- 'office manager','practice manager','practice administrator','firm administrator','office administrator','executive assistant',
+ 'office coordinator','director of operations','workplace manager','workplace coordinator','executive administrator','director of administration','director of human resources','closing coordinator','escrow officer','dental office manager','office manager','practice manager','practice administrator','firm administrator','office administrator','executive assistant',
  'administrative assistant','events coordinator','event coordinator','event manager','events manager','director of events',
  'catering manager','director of sales','group sales manager','sales manager','hospitality coordinator','church administrator',
  'operations manager','workplace experience','facilities manager','hr manager','human resources manager','marketing coordinator',
@@ -72,7 +72,9 @@ const NOT_NAMES=/^(In|At|Of|For|With|From|And|To|By|On|Serving|Located|Visit|Cal
 export function extractContacts(pages,domain){
  const emails=new Map(),phones=new Set(),people=[]
  for(const {url,html} of pages){
-  for(const m of html.matchAll(/mailto:([^"'?\s>]+)/gi))emails.set(decodeURIComponent(m[1]).toLowerCase(),url)
+  for(const m of html.matchAll(/mailto:([^"'?\s>]+)/gi)){
+   try{emails.set(decodeURIComponent(m[1]).toLowerCase(),url)}catch{continue}
+  }
   const lines=pageText(html)
   for(const line of lines){
    for(const m of line.matchAll(/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g))emails.set(m[0].toLowerCase(),url)
@@ -150,7 +152,27 @@ export async function researchProspect({placeId},{apiKey,fetch=globalThis.fetch,
   const more=await Promise.all(unique.map(u=>fetchPage(u,{fetch,lookup}).catch(()=>null)))
   pages.push(...more.filter(Boolean))
  }
- const found=extractContacts(pages,domain)
+ // Look one level deeper for named staff bios linked by official directories.
+ // Avoid repeating an already fetched page or following off-domain profiles.
+ const bios=new Set()
+ const directory=extractContacts(pages,domain)
+ const missing=directory.people.filter(p=>!directory.emails.some(e=>Object.values(personalForms(p.name)).some(local=>e.email===local+'@'+domain)))
+ for(const page of pages){
+  for(const match of page.html.matchAll(/<a\b[^>]*href=["']([^"'#]+)["'][^>]*>([\s\S]*?)<\/a>/gi)){
+   if(bios.size>=3)break
+   try{
+    const link=new URL(decode(match[1]),page.url)
+    if(link.origin!==new URL(home.url).origin||link.search||pages.some(p=>p.url===link.href))continue
+    const words=(link.pathname+' '+match[2].replace(/<[^>]*>/g,' ')).toLowerCase().replace(/[^a-z]+/g,' ')
+    if(missing.some(p=>p.name.toLowerCase().split(/\s+/).every(w=>words.split(' ').includes(w))))bios.add(link.href)
+   }catch{continue}
+  }
+ }
+ if(bios.size){
+   const profiles=await Promise.all([...bios].map(url=>fetchPage(url,{fetch,lookup,timeoutMs:1500}).catch(()=>null)))
+   pages.push(...profiles.filter(p=>p&&new URL(p.url).hostname.replace(/^www\./,'')===domain))
+ }
+ const found=bios.size?extractContacts(pages,domain):directory
  if(phone&&!found.phones.includes(phone))found.phones.unshift(phone)
  // Never assign one person's published address to somebody sharing a
  // first name or initial. Mailbox verification cannot establish ownership.

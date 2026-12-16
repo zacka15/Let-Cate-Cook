@@ -64,7 +64,7 @@ export function contacts(r?:Research) {
 }
 
 
-export type ContactOption = {email:string; source:string; kind:'Published'|'Guessed'}
+export type ContactOption = {email:string; source:string; kind:'Published'|'Guessed'|'Web source'}
 export function contactOptions(r?:Research) {
   const people: {name:string; title:string; source:string; options:ContactOption[]}[]=[]
   if(!r?.domain||r.assessment?.site_mismatch||r.assessment?.located_elsewhere?.length||r.assessment?.buys_food==='against') return {people}
@@ -116,4 +116,15 @@ export function contactOptions(r?:Research) {
 export function canCheck(r:Research|undefined,address:string){
   const {people}=contactOptions(r)
   return people.flatMap(p=>p.options).some(x=>x.email===address)
+}
+
+// A user-sourced match stays separate from the website's published contacts.
+export type WebContact={name:string;email:string;source:string}
+export function webMatch(r:Research|undefined,input:WebContact){
+  if(!r?.domain||r.assessment?.site_mismatch||r.assessment?.located_elsewhere?.length||r.assessment?.buys_food==='against')return false
+  const source=safeURL(input.source)
+  const email=input.email.trim().toLowerCase()
+  if(!source||sharedMailbox(email)||!Object.values(personalForms(input.name)).some(local=>email===local+'@'+r.domain))return false
+  const host=new URL(source).hostname
+  return (host===r.domain||host.endsWith('.'+r.domain))&&!r.people.some(p=>p.email?.toLowerCase()===email&&p.name.toLowerCase()!==input.name.trim().toLowerCase())
 }
