@@ -2,6 +2,8 @@
 
 Sales automation beta for Cate: one city manager running catering sales for 20+ restaurants.
 
+**[Roadmap: where this is going and where it stands →](docs/ROADMAP.md)** · **[Try it live →](https://letcatecook.netlify.app/cook/)**
+
 **This is separate from the live Cate app.** It has its own repo and Netlify site, and no code in `bengraves8/cate`. Its data lives in Cate's Supabase project, but only in two schemas of its own, `lcc` and `lcc_private`. The migration creates nothing outside them and changes nothing that already exists (a test proves this against a Cate-like database). Logins are shared with Cate: sign in with an existing Cate login, and don't create new users for the beta, because Cate's sign-up triggers would run. Tables copy Cate's shapes (`orgs`, `profiles`, `accounts`, `locations`, `contacts`) so the work can be merged into Cate later.
 
 ## Two modes
