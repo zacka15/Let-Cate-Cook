@@ -118,6 +118,9 @@ export function siteBelongsTo(name,website,homeHtml=''){
  if(!brand.length)return true
  let host='';try{host=new URL(website).hostname.replace(/^www\./,'').toLowerCase()}catch{return true}
  const title=(homeHtml.match(/<title[^>]*>([\s\S]*?)<\/title>/i)?.[1]||'')+' '+(homeHtml.match(/property=["']og:site_name["'][^>]*content=["']([^"']+)/i)?.[1]||'')
+ // Parent-company references in a subsidiary's title are insufficient.
+ const signature=words(name).filter(w=>w.length>1).map(w=>w[0]).join('')
+ if(brand.length>=2&&signature.length>=3&&!brand.some(w=>host.replace(/[^a-z0-9]/g,'').includes(w))&&!host.includes(signature)&&!host.includes(brand.map(w=>w[0]).join('')))return false
  const haystack=host.replace(/[^a-z0-9]/g,'')+' '+words(title).join(' ')
  // Initialisms count: "Tennessee State University" -> tsu.
  const initials=words(name).filter(w=>!['the','of','and','at'].includes(w)).map(w=>w[0]).join('')

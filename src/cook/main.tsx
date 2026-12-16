@@ -1,3 +1,7 @@
+import {draftEmail,staffLabel,download} from './actions'
+import {teamMode,connected,exclusions,handoff} from './team'
+import type {CateCustomer} from '../places'
+import {safeBuyer} from './plan'
 import {Picks,TerritoryView,Handoff} from './Board'
 import {territory} from './territory'
 import {useMemo,useRef,useState, type FormEvent} from 'react'
@@ -20,7 +24,7 @@ function ListingCard({p}:{p:Listing}) {
     <div className="links">{p.phone && <a href={'tel:'+phone(p.phone)}>{p.phone}</a>}{safeURL(p.website)&&<a target="_blank" rel="noreferrer" href={safeURL(p.website)}>Website ↗</a>}<a target="_blank" rel="noreferrer" href={mapsLink(p)}>Google Maps ↗</a></div></div></div>
 }
 
-function ProfileForm({listing,profile:p,onChange,radius,onRadius,onRun,busy,chosen,onChoose}:{listing:Listing;profile:Profile;onChange:(v:Profile)=>void;radius:number;onRadius:(n:number)=>void;onRun:()=>void;busy:string;chosen:string[];onChoose:(v:string[])=>void}){
+function ProfileForm({listing,profile:p,onChange,radius,onRun,busy,chosen,onChoose}:{listing:Listing;profile:Profile;onChange:(v:Profile)=>void;radius:number;onRun:()=>void;busy:string;chosen:string[];onChoose:(v:string[])=>void}){
  const fits=verticalFits(listing,p)
  const searches=searchTypes(chosen).length
  return <><div className="headline"><div><div className="eyebrow">02 / Your restaurant</div><h1>Who fits your menu?</h1></div></div>
@@ -33,7 +37,7 @@ function ProfileForm({listing,profile:p,onChange,radius,onRadius,onRun,busy,chos
  <label>Menu or cuisine<input value={p.cuisine} maxLength={45} placeholder="e.g. Mediterranean" onChange={e=>onChange({...p,cuisine:e.target.value})}/></label>
  <label>Restaurant style<select value={p.style} onChange={e=>onChange({...p,style:e.target.value as Profile['style']})}>{Object.entries(styles).map(([k,l])=><option key={k} value={k}>{l}</option>)}</select></label>
  <label>Typical price per guest<select value={p.budget} onChange={e=>onChange({...p,additional:[],budget:e.target.value as Profile['budget']})}>{Object.entries(budgets).map(([k,l])=><option key={k} value={k}>{l}</option>)}</select></label>
- <label>Search radius<select value={radius} onChange={e=>onRadius(Number(e.target.value))}>{miles.map(n=><option key={n} value={n}>{n} miles</option>)}</select></label></div>
+</div>
  <h3>Other prices you can serve</h3>
  {(['value','mid','premium'] as const).filter(t=>t!==p.budget).map(t=><label key={t} className="switch"><input type="checkbox" checked={!!p.additional?.includes(t)} onChange={e=>onChange({...p,additional:e.target.checked?[...(p.additional||[]),t]:(p.additional||[]).filter(k=>k!==t)})}/>{budgets[t]}</label>)}
  <h3>What can your kitchen offer?</h3>
@@ -50,17 +54,7 @@ function ProfileForm({listing,profile:p,onChange,radius,onRadius,onRun,busy,chos
 }
 
 // The prospect card: score and reasons from the original engine, then contacts and a draft.
-function draftEmail(listing:Listing,profile:Profile,row:Scored,sample:boolean){
- const b=BUYERS[row.lead.buyerType]
- const lower=(o:string)=>/^[A-Z]{2}/.test(o)?o:o.charAt(0).toLowerCase()+o.slice(1)
- const food=profile.cuisine.trim()?profile.cuisine.trim()+' ':''
- const city=trimAddress(listing.address).split(',').slice(-2,-1)[0]?.trim()
- const first=contactOptions(row.prospect.research||undefined).people[0]?.name.split(' ')[0]||'[First name]'
- const what=b?lower(b.occasions[0]):'group meals'
- if(sample)return 'Subject: '+listing.name+' catering: Complimentary lunch\n\nHi '+first+',\n\nI’m Zack with '+listing.name+(city?' in '+city:'')+'. We’re getting the word out about our catering around town.\n\nWe’d love to bring lunch for you and a few of the team at '+row.lead.name+' to try, on us. If it’s a fit, we’d love to be an option for '+what+'.\n\nWould sometime early next week work?\n\nThank you,\nZack'
- return 'Subject: '+(row.vertical?.partner?'Catering Partnership: ':'Catering Lunch: ')+listing.name+' for '+row.lead.name+'\n\nHi '+row.lead.name+' team,\n\nI’m reaching out from '+listing.name+(city?' in '+city:'')+'. We cater '+food+'meals for '+what+' and similar groups. Who usually orders food for your team?\n\nI’d be glad to send a menu sized to your group'+(sample?', or bring a small tasting by for whoever books.':'.')+'\n\nThank you,\n'+listing.name
-}
-function Detail({row,restaurant,listing,profile,facts,working,problem,checks,verify,busy,look,sample,manual,saveManual}:{row:Scored;restaurant:Restaurant;listing:Listing;profile:Profile;facts?:Research;working:boolean;problem?:string;checks:Checks;verify:(email:string,input?:WebContact)=>void;manual?:WebContact;saveManual:(input:WebContact)=>void;busy:string;look:()=>void;sample:boolean}){
+function Detail({row,restaurant,listing,facts,working,problem,checks,verify,busy,look,sample,manual,saveManual}:{row:Scored;restaurant:Restaurant;listing:Listing;facts?:Research;working:boolean;problem?:string;checks:Checks;verify:(email:string,input?:WebContact)=>void;manual?:WebContact;saveManual:(input:WebContact)=>void;busy:string;look:()=>void;sample:boolean}){
  const {lead:l}=row
  const b=BUYERS[l.buyerType]
  const [copied,setCopied]=useState(''),[map,setMap]=useState(false)
@@ -76,18 +70,24 @@ function Detail({row,restaurant,listing,profile,facts,working,problem,checks,ver
  ].filter(Boolean).join(' '))
  const input=manual??{name:'',email:'',source:''}
  const sourced=webMatch(facts,input)
- const text=draftEmail(listing,profile,row,sample)
+ const text=draftEmail(listing,row,sample)
+ const recipient=safeBuyer(facts)
+ const [handoffStatus,setHandoffStatus]=useState('')
+ async function sendToCate(copy?:string){
+  setHandoffStatus('Working…')
+  try{setHandoffStatus(await handoff(listing,row,copy))}catch(e){setHandoffStatus(errorText(e))}
+ }
  const address=(e:ContactOption)=>{
-   const result=checks[e.email]
-   const safe=result?.safe===true&&result.status==='safe'
-   const pending=['pending','unknown'].includes(result?.status)
+   const result=e.kind==='Published'?facts?.verified?.[e.email]:checks[e.email]
+   const safe=e.kind==='Published'&&result?.safe===true&&result.status==='safe'
+   const pending=['pending','unknown'].includes(result?.status??'')
    return <div className="email" key={e.email}><div>
-     <strong>{e.email}</strong>
+     <strong>{safe?e.email:e.kind==='Guessed'?'Inferred · unverified':e.kind==='Web source'?'Entered manually · unverified':'Published address · unverified'}</strong>
      <small>{e.kind==='Guessed'?'Inferred from a published staff address · unconfirmed':<a href={safeURL(e.source)} target="_blank" rel="noreferrer">{e.kind} ↗</a>}</small>
    </div>
-   {pending&&<small role="status">Reoon · {result.status} — unconfirmed</small>}
-   {result&&!pending?<b className={safe?'pass':'fail'}>{safe?'Reoon · deliverable':'Do not send · '+(result.status==='safe'?'unsafe flag':result.status)}</b>:
-    <button disabled={!!busy} className="secondary" aria-label={(pending?'Retry Reoon for ':'Verify with Reoon for ')+e.email} onClick={()=>verify(e.email,e.kind==='Web source'?input:undefined)}>{busy===e.email?'Checking…':pending?'Retry Reoon':'Verify with Reoon'}</button>}
+   {pending&&<small role="status">Reoon · {result?.status} — unconfirmed</small>}
+   {result&&!pending?<b className={safe?'pass':'fail'}>{safe?'Reoon · safe':result.status==='safe'&&result.safe?'Unverified identity · do not send':'Unverified · '+(result.status==='safe'?'unsafe flag':result.status)}</b>:
+    <button disabled={!!busy||working} className="secondary" aria-label={pending?'Retry Reoon':'Verify with Reoon'} onClick={()=>verify(e.email,e.kind==='Web source'?input:undefined)}>{busy===e.email?'Checking…':pending?'Retry Reoon':'Verify with Reoon'}</button>}
    </div>
  }
  const [edit,setEdit]=useState<string|null>(null)
@@ -95,19 +95,21 @@ function Detail({row,restaurant,listing,profile,facts,working,problem,checks,ver
  return <article className="panel detail">
   <div className="eyebrow">{row.label} · {l.distanceMiles} mi{sample?' · Sample drop candidate':''}</div>
   <div className="titleline"><h2>{l.name}</h2><span className={'score '+(row.score>=70?'hi':row.score>=55?'mid':'lo')} title="Fit score out of 100">Fit {row.score}/100</span></div>
-  <p>{trimAddress(l.address)}</p>
+  <p>{trimAddress(l.address)} {staffLabel(row)&&<b> · {staffLabel(row)} (confirm locally)</b>}</p>
+  {row.locations.length>1&&<details><summary>{row.locations.length} locations · one organization</summary>{row.locations.map(loc=><p key={loc.placeId}><a href={mapsLink(loc)} target="_blank" rel="noreferrer">{loc.name}</a> · {loc.address}</p>)}</details>}
   <small>{facts?.pages?.length&&!hold?'Website reviewed · fit estimate':'Preliminary fit · confirm this location and its needs'}</small>
   <section className="contactBox">
   <h3>Find contacts &amp; verify with Reoon</h3>
-  {hold?<p>Contact search is paused. Check service fit, location and food policies first.</p>:<>
+  {hold?<p>{facts?.assessment?.site_mismatch?'Website mismatch. The site and its contacts were discarded.':row.opportunity.evidence} <a href={'https://www.google.com/search?q='+encodeURIComponent(l.name+' '+l.address+' official site')} target="_blank" rel="noreferrer">Check the organization ↗</a></p>:<>
   <div className="links">
     <button className="secondary" disabled={working} onClick={look}>{working?'Searching…':facts?'Rescan official website':'Find names & emails'}</button>
     <a href={web()} target="_blank" rel="noreferrer">Search Google for contacts ↗</a>
   </div>
   {problem&&<p role="alert">{problem}</p>}
   {!facts&&!working&&<small>Scan the official site first. Reoon checks individual addresses once you have a match.</small>}
-  <p>Ask for the <strong>{(b?.bookers.slice(0,2)??['person who orders food']).join(' or ')}</strong>.</p>
+  {facts&&!people.length&&<p>Suggested role to confirm · {roles.join(' or ')}</p>}
   {facts&&<>
+   {!facts.pages?.length&&facts.domain&&<p>Couldn’t read the site. Search Google for a named buyer.</p>}
    <small>{facts.pages?.length??0} pages checked · {people.length} named contacts</small>
    {!hold&&people.map(p=><section key={p.name+p.source} className="person">
      <a href={safeURL(p.source)} target="_blank" rel="noreferrer"><strong>{p.name}</strong> · {p.title} ↗</a>
@@ -130,7 +132,7 @@ function Detail({row,restaurant,listing,profile,facts,working,problem,checks,ver
   </section>
   <p><b>Account potential · {row.opportunity.potential}</b> {row.opportunity.referral&&' · Partnership signal'}</p>
   <p>{row.opportunity.evidence}</p>
-  <p className="next"><strong>Next move · </strong>{hold?'Check service compatibility, location and policies before outreach.':sample?'Confirm who orders and the next date before offering lunch.':b?.opener??card?.move}</p>
+  {facts&&<p className="next"><strong>Next move · </strong>{hold?'Check service compatibility, location and policies before outreach.':sample?'Confirm who orders and the next date before offering lunch.':b?.opener??card?.move}</p>}
   <details className="dropCase"><summary>
    <strong>{sample?'Sample priority':row.drop.eligible?'Eligible · outside shortlist':'Hold samples'}{row.drop.eligible?' · '+row.drop.score+'/100':''}</strong>
    </summary><p>{row.drop.reason}</p>
@@ -141,14 +143,18 @@ function Detail({row,restaurant,listing,profile,facts,working,problem,checks,ver
     {safeURL(facts?.website)&&<a href={safeURL(facts?.website)} target="_blank" rel="noreferrer">Official site ↗</a>}</div>
   {map&&<iframe title={'Map of '+l.name} loading="lazy" src={'https://www.google.com/maps?q='+encodeURIComponent(l.name+' '+l.address)+'&output=embed'} />}
   <details className="reason"><summary>Fit breakdown &amp; sources</summary>
-   {card&&<p className="aim"><strong>{card.offer}</strong> · aim for {card.goal}</p>}
+   {facts&&card&&<p className="aim"><strong>{card.offer}</strong> · aim for {card.goal}</p>}
    {row.breakdown&&<p>{row.breakdown}<br/><small>Rounded and capped at 100. These weights estimate fit, not conversion odds.</small></p>}
    <ul>{why.map(x=><li key={x}>{x}</li>)}</ul>
    {card&&<p className="tags">{card.facts.map(f=><span key={f} className="tag">{f}</span>)}{card.warnings.map(w=><span key={w} className="tag warnTag">{w}</span>)}</p>}
    {signal&&<a className="quote" target="_blank" rel="noreferrer" href={safeURL(signal.source)}>“{signal.quote}” ↗</a>}
   </details>
-  {!hold&&<details className="draft"><summary>{sample?'Complimentary lunch draft':'Suggested email'}</summary><textarea rows={9} aria-label="Suggested email" value={edit??text} onChange={e=>{setEdit(e.target.value);setCopied('')}}/>
+  {!hold&&facts&&<div className="links"><button className="secondary" disabled={!teamMode||handoffStatus==='Working…'} onClick={()=>sendToCate()}>Add to Cate pipeline</button>
+   <button className="secondary" disabled={!connected||!recipient||!(edit??text).trim()||handoffStatus==='Working…'} onClick={()=>sendToCate(edit??text)}>Create Gmail draft</button>
+   <small role="status">{handoffStatus||(!connected?(teamMode?'Gmail drafts require the Cate mailbox connection.':'Requires the Cate team connection.'):!recipient?'A safe published address is required for Gmail.':'For review only.')}</small></div>}
+  {!hold&&facts&&<details className="draft"><summary>{sample?'Complimentary lunch draft':'Suggested email'}</summary><textarea rows={9} aria-label="Suggested email" value={edit??text} onChange={e=>{setEdit(e.target.value);setCopied('')}}/>
   <div className="links"><button className="secondary" disabled={!(edit??text).trim()} onClick={async()=>{try{await navigator.clipboard.writeText(edit??text);setCopied('Copied')}catch{setCopied('Select the text and copy it manually.')}}}>Copy draft</button><span role="status">{copied}</span></div>
+  <p>Follow up after three business days if there’s no reply. Stop on a reply or opt-out. For a confirmed tasting, remind the organizer that morning and reconfirm timing, dietary needs and handoff.</p>
   {b&&<p className="muted">Best timing: {b.timing}</p>}</details>}
  </article>
 }
@@ -160,6 +166,9 @@ export function Cook(){
  const [leads,setLeads]=useState<Lead[]>([]),[facts,setFacts]=useState<Record<string,Research>>({})
  const [waiting,setWaiting]=useState<string[]>([]),[failures,setFailures]=useState<Record<string,string>>({})
  const [manuals,setManuals]=useState<Record<string,WebContact>>({})
+ const [excluded,setExcluded]=useState<CateCustomer[]>([])
+ const [depth,setDepth]=useState(25)
+ const checking=useRef(new Set<string>())
  const [checks,setChecks]=useState<Checks>({}),[verifying,setVerifying]=useState('')
  const [active,setActive]=useState(''),[filter,setFilter]=useState(''),[search,setSearch]=useState('')
  const [access,setAccess]=useState(false),[chosen,setChosen]=useState<string[]>([])
@@ -167,11 +176,11 @@ export function Cook(){
  const [category,setCategory]=useState(''),[showMap,setShowMap]=useState(false),[running,setRunning]=useState(false)
  const stop=useRef(false)
  const generation=useRef(0),detail=useRef<HTMLDivElement>(null)
- const scored=useMemo(()=>listing&&profile?scoreLeads(listing,profile,leads,facts,radius):null,[listing,profile,radius,leads,facts])
+ const scored=useMemo(()=>listing&&profile?scoreLeads(listing,profile,leads,facts,radius,excluded):null,[listing,profile,radius,leads,facts,excluded])
  const rows=scored?.rows??[]
  const samples=scored?.samples??new Set<string>()
  const named=(r:Scored)=>!r.opportunity.held&&contactOptions(facts[r.lead.placeId]).people.length>0
- const direct=(r:Scored)=>!r.opportunity.held&&contactOptions(facts[r.lead.placeId]).people.some(p=>p.options.some(e=>e.kind==='Published'))
+ const direct=(r:Scored)=>!r.opportunity.held&&!!safeBuyer(facts[r.lead.placeId])
  const scoped=rows.filter(r=>inVertical(r,vertical))
  const typesHere=buyerCounts(scoped)
  const group=scoped.filter(r=>!category||category===r.lead.buyerType)
@@ -205,15 +214,35 @@ export function Cook(){
      const prof=inferProfile(p);setListing(p);setProfile(prof);setChosen(verticalFits(p,prof).filter(f=>f.level==='strong').map(f=>f.vertical.key));setFacts({});setFailures({});setChecks({});setManuals({});setLeads([]);setRadius(p.kitchen?.radius?miles.filter(m=>m<=p.kitchen!.radius!).pop()||3:10);go(1)
    }catch(e){failed(e)}finally{setBusy('')}
  }
- async function research(id:string,revision:number){
+ function matchExcluded(r:Research,id:string){
+   return history.current.some(c=>c.placeId===id||!!c.domain&&c.domain===r.domain)
+ }
+ const history=useRef<CateCustomer[]>([])
+ async function research(id:string,revision:number,manual=false){
+   const task=revision+':'+id
+   if(checking.current.has(task))return
+   checking.current.add(task)
    setFailures(prev=>({...prev,[id]:''}))
    setWaiting(w=>[...w,id])
    try{
     const r=await researchProspect(id)
     if(!Array.isArray(r?.emails)||!Array.isArray(r?.people)||!Array.isArray(r?.phones))throw new Error('No public contact pages returned.')
-    if(generation.current===revision)setFacts(prev=>({...prev,[id]:r}))
+    if(generation.current!==revision)return
+    setFacts(prev=>({...prev,[id]:r}))
+    const preferred=(title:string)=>/office|people|workplace|executive assistant|human resources|events?|hr |practice|administrat/i.test(title)?1:0
+    const candidate=contactOptions(r).people.sort((a,b)=>preferred(b.title)-preferred(a.title)).flatMap(p=>p.options).find(o=>o.kind==='Published')
+    if(candidate&&(manual||!stop.current)&&!matchExcluded(r,id)){
+      try{
+       const check=await verifyEmail(candidate.email)
+       if(check?.email?.toLowerCase()!==candidate.email||!check.status)throw Error('Verification mismatch')
+       if(generation.current===revision){
+        setChecks(prev=>({...prev,[candidate.email]:check}))
+        setFacts(prev=>({...prev,[id]:{...r,verified:{[candidate.email]:check}}}))
+       }
+      }catch{if(generation.current===revision)setNotice('Some Reoon checks failed. Those emails remain unverified.')}
+    }
    }catch(e){if(generation.current===revision){setFailures(prev=>({...prev,[id]:errorText(e)}));if(/quota|limit|cap reached/i.test(errorText(e))){stop.current=true;setNotice(errorText(e))}}}
-   finally{if(generation.current===revision)setWaiting(w=>w.filter(k=>k!==id))}
+   finally{checking.current.delete(task);if(generation.current===revision)setWaiting(w=>w.filter(k=>k!==id))}
  }
  async function readBatch(ids:string[],revision:number){
    stop.current=false;setRunning(true)
@@ -233,18 +262,21 @@ export function Cook(){
      const types=searchTypes(chosen)
      const result=await territory(listing.location,radius,types,()=>generation.current===context)
      if(generation.current!==context)return
-     const {rows:ranked,samples:drops,picks}=scoreLeads(listing,profile,result.organizations,facts,radius)
+     const blocked=await exclusions(listing.placeId)
+     if(context!==generation.current)return
+     history.current=blocked;setExcluded(blocked)
+     const {rows:ranked}=scoreLeads(listing,profile,result.organizations,facts,radius,blocked)
      if(!ranked.length)throw new Error(result.warnings?.length?'The search was incomplete. Try again.':'No prospects found in this radius. Try a wider area.')
-     setLeads(result.organizations);setSearch('');setFilter('');setActive(picks[0]?.row.lead.placeId||'');go(2)
+     setLeads(result.organizations);setSearch('');setFilter('');setActive(ranked[0].lead.placeId);go(2)
      if(result.warnings?.length)setNotice('Some searches were incomplete. The list contains confirmed results only. '+result.warnings[0])
      const next=generation.current
-     const ids=new Set([...picks.map(p=>p.row.lead.placeId),...drops,...ranked.map(r=>r.lead.placeId)])
-     await readBatch([...ids].filter(id=>!facts[id]).slice(0,5),next)
+     const ids=ranked.slice(0,depth).map(r=>r.lead.placeId)
+     await readBatch(ids.filter(id=>!facts[id]),next)
    }catch(e){if(context===generation.current)failed(e)}
    finally{if(context===generation.current)setBusy('')}
  }
  async function verify(email:string,input?:WebContact) {
-   if(!current||current.opportunity.held)return
+   if(!current||current.opportunity.held||waiting.includes(current.lead.placeId))return
    const record=facts[current.lead.placeId]
    if(!canCheck(record,email)&&!(input&&input.email===email&&webMatch(record,input)))return
    const revision=generation.current
@@ -252,7 +284,11 @@ export function Cook(){
    try{
      const check=await verifyEmail(email)
      if(check?.email?.toLowerCase()!==email||!check.status)throw new Error('Reoon returned a different address. Check again.')
-     if(generation.current===revision)setChecks(prev=>({...prev,[email]:check}))
+     if(generation.current===revision){
+       setChecks(prev=>({...prev,[email]:check}))
+       const id=current.lead.placeId
+       if(!input)setFacts(prev=>({...prev,[id]:{...prev[id],verified:{...prev[id].verified,[email]:check}}}))
+     }
    }catch(e){if(generation.current===revision)failed(e)}finally{setVerifying('')}
  }
  return <div className={'cook step'+page}>
@@ -271,10 +307,15 @@ export function Cook(){
  </form>
  {hits.length>0&&<div className="matches"><h3>Choose your location</h3>{hits.map(h=><button disabled={!!busy} key={h.placeId} onClick={()=>choose(h)}><div><b>{h.name}</b><small>{trimAddress(h.address)}</small></div><span>{busy===h.placeId?'Loading…':'→'}</span></button>)}</div>}
  <small>Listing data from Google Maps</small></div><div className="art" aria-hidden="true"><img src="/cook/plate.svg" alt=""/></div></div>}
- {page===1&&listing&&profile&&<ProfileForm listing={listing} profile={profile} radius={radius} onRadius={setRadius} busy={busy} onChange={setProfile} onRun={run} chosen={chosen} onChoose={setChosen}/>}
+ {page===1&&<div className="panel setup"><label>Search radius<select disabled={!!busy} value={radius} onChange={e=>setRadius(Number(e.target.value))}>{miles.map(n=><option key={n} value={n}>{n} miles</option>)}</select></label>
+ <label>Automatic research<select value={depth} disabled={!!busy} onChange={e=>setDepth(Number(e.target.value))}><option value={25}>Top 25 by fit</option><option value={50}>Top 50 by fit</option></select></label>
+ <small>One Google lookup and up to one Reoon check per organization. No emails sent.</small></div>}
+ {page===1&&listing&&profile&&<ProfileForm listing={listing} profile={profile} radius={radius} busy={busy} onChange={setProfile} onRun={run} chosen={chosen} onChoose={setChosen}/>}
  {page===2&&listing&&profile&&<><div className="headline"><div><div className="eyebrow">03 / Catering plan</div><h1>{listing.name}</h1>
- <p>{rows.length} locations within {radius} miles · {profile.cuisine} {styles[profile.style].toLowerCase()} · Google Maps</p></div></div>
- {scored&&<Picks items={scored.picks} open={openPick}/>}
+ <p>{rows.length} organizations within {radius} miles · {profile.cuisine} {styles[profile.style].toLowerCase()} · Google Maps</p></div></div>
+ <div className="links"><button className="secondary" disabled={!visible.length} onClick={()=>download(visible)}>Export CSV · {visible.length}</button>
+ <small>{connected?'Cate history checked':teamMode?'Known Toast buyers and prior pipeline outreach excluded · Gmail history not connected':'Preview · prior orders and outreach not checked'} {running?' · Research in progress':''}</small></div>
+ {scored&&scored.picks.length>0&&<Picks items={scored.picks} open={openPick}/>}
  <div className="tools">
  <label>Buyer type<select value={category} onChange={e=>{setCategory(e.target.value);setActive('')}}><option value="">All types ({scoped.length})</option>
  {typesHere.map(([k,n])=><option key={k} value={k}>{BUYERS[k].label} ({n})</option>)}</select></label>
@@ -286,15 +327,15 @@ export function Cook(){
  {vertical&&<div className="filters subtype" role="group" aria-label="Specific buyer types">
  <button aria-pressed={!category} onClick={()=>setCategory('')}>All types <span>{scoped.length}</span></button>
  {typesHere.map(([k,n])=><button key={k} aria-pressed={category===k} onClick={()=>{setCategory(category===k?'':k);setActive('')}}>{BUYERS[k].label} <span>{n}</span></button>)}</div>}
- <div className="filters" role="group" aria-label="Research and sample status">{[{key:'',label:'All prospects',n:group.length},{key:'samples',label:'Sample drop candidates',n:group.filter(r=>samples.has(r.lead.placeId)).length},{key:'named',label:'Has a named contact',n:group.filter(named).length},{key:'direct',label:'Published direct email',n:group.filter(direct).length}].map(a=><button key={a.key} aria-pressed={filter===a.key} onClick={()=>{setFilter(a.key);setActive('')}}>{a.label} <span>{a.n}</span></button>)}</div>
+ <div className="filters" role="group" aria-label="Research and sample status">{[{key:'',label:'All prospects',n:group.length},{key:'samples',label:'Sample drop candidates',n:group.filter(r=>samples.has(r.lead.placeId)).length},{key:'named',label:'Has a named contact',n:group.filter(named).length},{key:'direct',label:'Reoon safe email',n:group.filter(direct).length}].map(a=><button key={a.key} aria-pressed={filter===a.key} onClick={()=>{setFilter(a.key);setActive('')}}>{a.label} <span>{a.n}</span></button>)}</div>
  <small role="status">{visible.length} matching prospects {category&&' · '+BUYERS[category].label}</small>
  {showMap&&<TerritoryView rows={visible} current={current} samples={samples} radius={radius} listing={listing} open={x=>{setActive(x.lead.placeId);requestAnimationFrame(()=>document.getElementById('lead-'+x.lead.placeId)?.scrollIntoView({block:'nearest'}))}}/>}
  <div className="results"><section className="list panel"><input aria-label="Filter prospects" type="search" placeholder="Find a business in this list" value={search} onChange={e=>setSearch(e.target.value)}/>
  <div className="scroll">{visible.map(t=><button id={'lead-'+t.lead.placeId} key={t.lead.placeId} aria-pressed={current===t} onClick={()=>{setActive(t.lead.placeId);if(window.innerWidth<820)detail.current?.scrollIntoView({behavior:'smooth'})}}>
- <div><b>{t.lead.name}</b><small><span className="buyerTag">{t.label}</span> · {t.lead.distanceMiles} mi</small>
- {samples.has(t.lead.placeId)&&<i>Sample priority {t.drop.score}/100 </i>}{waiting.includes(t.lead.placeId)?<small>Reading website…</small>:direct(t)?<i className="ok">Published direct email</i>:named(t)?<i className="ok">Named contact</i>:null}</div><span className={'score '+(t.score>=70?'hi':t.score>=55?'mid':'lo')} title="Kitchen fit">Fit {t.score}</span></button>)}
- {!visible.length&&<p>{filter==='direct'?'No published email matched to a named person yet. Open All to research more locations.':filter==='named'?'No named contacts found yet. Open All and read another prospect’s website.':'No matches here. Try another group or edit the radius.'}</p>}</div></section>
- <div ref={detail}>{current&&scored&&<Detail key={current.lead.placeId} row={current} restaurant={scored.restaurant} listing={listing} profile={profile} facts={facts[current.lead.placeId]} working={waiting.includes(current.lead.placeId)} problem={failures[current.lead.placeId]} checks={checks} manual={manuals[current.lead.placeId]} saveManual={value=>setManuals(prev=>({...prev,[current.lead.placeId]:value}))} verify={verify} busy={verifying} look={()=>research(current.lead.placeId,generation.current)} sample={samples.has(current.lead.placeId)}/>}</div></div>
+ <div><b>{t.lead.name}</b><small><span className="buyerTag">{t.label}</span> · {t.lead.distanceMiles} mi {t.locations.length>1&&" · "+t.locations.length+" locations"} {staffLabel(t)&&" · "+staffLabel(t)}</small>
+ {samples.has(t.lead.placeId)&&<i>Sample priority {t.drop.score}/100 </i>}{waiting.includes(t.lead.placeId)?<small>Reading website…</small>:direct(t)?<i className="ok">Reoon safe email</i>:named(t)?<i className="ok">Named contact</i>:null}</div><span className={'score '+(t.score>=70?'hi':t.score>=55?'mid':'lo')} title="Kitchen fit">Fit {t.score}</span></button>)}
+ {!visible.length&&<p>{filter==='direct'?'No safe published address yet. Open All to research more locations.':filter==='named'?'No named contacts found yet. Open All and read another prospect’s website.':'No matches here. Try another group or edit the radius.'}</p>}</div></section>
+ <div ref={detail}>{current&&scored&&<Detail key={current.lead.placeId} row={current} restaurant={scored.restaurant} listing={listing} facts={facts[current.lead.placeId]} working={waiting.includes(current.lead.placeId)} problem={failures[current.lead.placeId]} checks={checks} manual={manuals[current.lead.placeId]} saveManual={value=>setManuals(prev=>({...prev,[current.lead.placeId]:value}))} verify={verify} busy={verifying} look={()=>{setActive(current.lead.placeId);void research(current.lead.placeId,generation.current,true)}} sample={samples.has(current.lead.placeId)}/>}</div></div>
  <Handoff listing={listing} radius={radius} items={scored?.picks||[]}/></>}
  </main>
  <footer><span>Let Cate Cook</span><span>Restaurant preview · No outreach is sent</span></footer>

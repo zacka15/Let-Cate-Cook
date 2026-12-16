@@ -128,3 +128,10 @@ export function webMatch(r:Research|undefined,input:WebContact){
   const host=new URL(source).hostname
   return (host===r.domain||host.endsWith('.'+r.domain))&&!r.people.some(p=>p.email?.toLowerCase()===email&&p.name.toLowerCase()!==input.name.trim().toLowerCase())
 }
+
+export function safeBuyer(r?:Research){
+ for(const p of contactOptions(r).people){
+   const option=p.options.find(o=>o.kind==='Published'&&r?.verified?.[o.email]?.safe===true&&r.verified[o.email].status==='safe')
+   if(option)return {...p,email:option.email,source:option.source}
+ }
+}

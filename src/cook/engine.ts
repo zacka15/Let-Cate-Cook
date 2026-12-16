@@ -1,10 +1,12 @@
+import {organizations} from './organizations'
+import type {CateCustomer} from '../places'
 // Connects the restaurant preview (/cook/) to the original scoring engine in src/buyers.ts
 // and src/strategy.ts: per-buyer-type fit scores with reasons, sample drop candidates
 // and the short prospect brief. The preview keeps no history; nothing here is stored.
 import { BUYERS, fitScore, prospectBrief } from '../buyers'
 import { buildStrategy, samplePriority } from '../strategy'
 import type { Prospect, Research, Restaurant } from '../store'
-import {contactOptions} from './plan'
+import {safeBuyer,contactOptions} from './plan'
 import type { Lead, Listing, Profile } from './plan'
 
 // The verticals a restaurant chooses from on screen 2. Each searches several buyer types.
@@ -58,7 +60,7 @@ export function verticalFits(listing: Listing, p: Profile): VerticalFit[] {
     const best = Math.max(...scores)
     const b = BUYERS[vertical.types[0]]
     const fitsService = (vertical.key !== 'events'||p.events) && r.service_types.some(s => vertical.types.some(t => BUYERS[t]?.serviceFit.includes(s)))
-    const level: VerticalFit['level'] = !fitsService ? 'weak' : best >= 72 ? 'strong' : best >= 60 ? 'good' : 'weak'
+    const level: VerticalFit['level'] = !fitsService ? 'weak' : best >= 65 ? 'strong' : best >= 55 ? 'good' : 'weak'
     return { vertical, level, why: whyFits(vertical.key, food, p, r.price_tier, fitsService), occasions: b?.occasions.slice(0, 3) ?? [] }
   }).sort((a, b) => order(a.level) - order(b.level))
 }
@@ -84,20 +86,23 @@ function whyFits(key: string, food: string, p: Profile, tier: string | null, fit
 }
 
 // Screen 3: every lead scored with the original engine, plus sample drop candidates.
-export type Scored = { opportunity:ReturnType<typeof opportunity>; lead: Lead; prospect: Prospect; drop: ReturnType<typeof samplePriority>; score: number; reasons: string[]; breakdown?:string; label: string; vertical: Vertical | undefined }
-export function scoreLeads(listing: Listing, p: Profile, leads: Lead[], facts: Record<string, Research>, radius: number) {
+export type Scored = { locations:Lead[]; opportunity:ReturnType<typeof opportunity>; lead: Lead; prospect: Prospect; drop: ReturnType<typeof samplePriority>; score: number; reasons: string[]; breakdown?:string; label: string; vertical: Vertical | undefined }
+export function scoreLeads(listing: Listing, p: Profile, leads: Lead[], facts: Record<string, Research>, radius: number,customers:CateCustomer[]=[]) {
   const r = asRestaurant(listing, p)
-  const seen = new Set<string>()
-  const rows: Scored[] = []
-  for (const lead of leads) {
-    if (!lead.placeId || lead.placeId === listing.placeId || seen.has(lead.placeId) || !(lead.distanceMiles >= 0) || lead.distanceMiles > radius) continue
-    seen.add(lead.placeId)
+  const rows:Scored[]=[]
+  for (const locations of organizations(listing,leads,facts,radius,customers)) {
+    const lead=locations[0]
     const prospect = asProspect(lead, facts[lead.placeId])
     const fit = fitScore(r, prospect)
-    rows.push({ opportunity:opportunity(r,prospect,fit.score), lead, prospect, drop: samplePriority(r,{...prospect,fit:fit.score}), score: fit.score, reasons: fit.reasons, breakdown:fit.breakdown, label: BUYERS[lead.buyerType]?.label ?? 'Organization', vertical: verticalOf(lead.buyerType) })
+    const opp=opportunity(r,prospect,fit.score)
+    const drop=samplePriority(r,{...prospect,fit:fit.score})
+    if(opp.held&&drop.eligible){
+      drop.eligible=false;drop.reason=opp.evidence;drop.score=0;drop.points=0
+    }
+    rows.push({ locations, opportunity:opp, lead, prospect, drop, score: fit.score, reasons: fit.reasons, breakdown:fit.breakdown, label: BUYERS[lead.buyerType]?.label ?? 'Organization', vertical: verticalOf(lead.buyerType) })
   }
   rows.sort((a, b) => b.score - a.score || a.lead.distanceMiles - b.lead.distanceMiles)
-  const plays = buildStrategy(r, rows.map(x => x.prospect))
+  const plays = buildStrategy(r, rows.filter(x=>!x.opportunity.held).map(x => x.prospect))
   const samples = new Set((plays.find(x => x.key === 'samples')?.prospects ?? []).map(x => x.id))
   return { rows, samples, restaurant: r, picks:mustWin(rows) }
 }
@@ -108,29 +113,30 @@ export const brief = (r: Restaurant, p: Prospect) => prospectBrief(r, p)
 function opportunity(r:Restaurant,p:Prospect,fit:number){
   const type=p.buyer_type||'', buyer=BUYERS[type], a=p.research?.assessment
   const service=(!['event_venue','wedding_venue'].includes(type)||r.service_types.includes('full_service'))&&buyer?.serviceFit.some(x=>r.service_types.includes(x))
-  const held=!service||!!(a?.site_mismatch||a?.located_elsewhere?.length||a?.buys_food==='against')
+  const unreachable=!!p.research&&!p.research.website&&!p.research.phone&&!p.research.phones?.length&&!p.research.people?.length
+  const held=unreachable||!service||!!(a?.site_mismatch||a?.located_elsewhere?.length||a?.buys_food==='against')
   const signals=(a?.signals||[]).filter(s=>s.weight>0)
   const regular=signals.find(s=>['training','staff_meals','rep_lunch','meetings'].includes(s.kind))
   const partner=signals.find(s=>s.kind==='vendor_list')
   const multi=a?.locations&&a.locations.value>=2?a.locations:null
   const staff=a?.headcount && !/rooms?|beds?|families|^members$|congregants/i.test(a.headcount.what)?a.headcount:null
-  const who=contactOptions(p.research||undefined).people.sort((a,b)=>Number(b.options.some(e=>e.kind==='Published'))-Number(a.options.some(e=>e.kind==='Published')))[0]
+  const who=safeBuyer(p.research??undefined)??contactOptions(p.research||undefined).people.sort((a,b)=>Number(b.options.some(e=>e.kind==='Published'))-Number(a.options.some(e=>e.kind==='Published')))[0]
   const lunch=type==='corporate_office'||type==='title_closing'||type==='law_firm'
   const office=lunch&&r.service_types.includes('drop_off')&&r.catering_tiers?.some(t=>t!=='over_45')
   const referral=!!partner||!!multi
   const potential=held?'Review':referral||staff&&staff.value>=100?'High':regular||a?.buys_food==='strong'||staff&&staff.value>=25?'Promising':'Unconfirmed'
-  const evidence=held?'Check service, location and food restrictions.':[
+  const evidence=unreachable?'No website or phone found. Confirm a contact before outreach.':held?'Check service, location and food restrictions.':[
     partner?.label,multi&&multi.value+' '+multi.what+' mentioned',regular?.label,staff&&staff.value+' '+staff.what+' mentioned',
     a?.buys_food==='strong'&&'Strong meal evidence'
   ].filter(Boolean).join(' · ')||buyer?.why||'Confirm the buying occasion.'
-  const contact=who?who.name+' · '+who.title:'Ask for the '+(buyer?.bookers[0]||'organizer')
-  const reach=who?.options.some(o=>o.kind==='Published')?3:who?2:p.research?.phone?1:0
+  const contact=!p.research?'Research pending':who?who.name+' · '+who.title:'Ask for the '+(buyer?.bookers[0]||'organizer')
+  const reach=safeBuyer(p.research??undefined)?4:who?2:p.research?.phone?1:0
   const large=referral?3:staff&&staff.value>=100?2:buyer?.size==='large'||['event_venue','wedding_venue','hotel'].includes(type)?1:0
   return {held,contact,potential,evidence,referral:!held&&referral,office,reach,large,fit,regular:!!regular}
 }
 
 export function mustWin(rows:Scored[]){
-  const available=rows.filter(x=>!x.opportunity.held&&x.score>=50)
+  const available=rows.filter(x=>!x.opportunity.held&&x.score>=50&&!!x.prospect.research&&(x.opportunity.reach>0||!!x.prospect.research.website))
   const picks:{row:Scored; goal:string; why:string; move:string}[]=[]
   const used=new Set<string>()
   const family=(x:Scored)=>x.lead.name.toLowerCase().replace(/[^a-z0-9 ]/g,'').split(/\s+/).slice(0,2).join(' ')
@@ -139,10 +145,10 @@ export function mustWin(rows:Scored[]){
       .sort((a,b)=>priority(b)-priority(a)||b.score-a.score||a.lead.distanceMiles-b.lead.distanceMiles)[0]
     if(!row)return
     used.add(family(row))
-    picks.push({row,goal,why:reason(row),move:BUYERS[row.lead.buyerType].opener})
+    picks.push({row,goal,why:reason(row),move:row.prospect.research?BUYERS[row.lead.buyerType].opener:'Check the official site for a buyer.'})
   }
   choose('Repeat orders',x=>x.opportunity.regular?3:x.opportunity.office?2:BUYERS[x.lead.buyerType].cateringScore>=30?1:0,
-    x=>x.opportunity.regular?x.opportunity.evidence:x.opportunity.office?'Prior buyers included repeat office accounts. Confirm this team’s lunch schedule.':BUYERS[x.lead.buyerType].why)
+    x=>x.opportunity.regular?x.opportunity.evidence:x.opportunity.office?'Potential recurring lunch account. Confirm the meeting schedule and who places orders.':BUYERS[x.lead.buyerType].why)
   choose('Account value',x=>x.opportunity.large,x=>x.opportunity.evidence)
   choose('First order',x=>x.opportunity.reach+1,x=>x.opportunity.reach>=2?'A named contact is listed on the website.':x.opportunity.evidence)
   while(picks.length<3){

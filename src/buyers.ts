@@ -173,12 +173,12 @@ export function fitScore(r: Restaurant, p: Prospect): Fit {
     if (w >= 8) reasons.unshift(`Strong match for an ${profile.label}: this kind of organization usually buys at your level.`)
     else if (w <= -8) reasons.unshift(`Weaker match for an ${profile.label}: this kind of organization usually spends less per person.`)
   }
-  const sizePts = { small: 4, medium: 8, large: 12 }[b.size]; score += sizePts; parts.push('+'+sizePts+' typical size')
+  const sizePts = { small: 4, medium: 10, large: 17 }[b.size]; score += sizePts; parts.push('+'+sizePts+' typical size')
   if (b.size === 'large') reasons.push('Large organization: bigger orders and several people who can book.')
   // Distance matters more for drop-off and boxed meals than for full-service events.
   const longHaul = r.service_types.includes('full_service') || r.service_types.includes('buffet')
   const d = p.distance_miles
-  const distPts = 20 * Math.exp(-Math.max(0,d)/(longHaul ? 22 : 13))
+  const distPts = 9 * Math.exp(-Math.max(0,d)/(longHaul ? 22 : 13))
   score += distPts; parts.push('+'+distPts.toFixed(1)+' distance')
   reasons.push(d <= 3 ? `${d} mi away: easy delivery and good for sample drops.` : d <= 10 ? `${d} mi away: within normal delivery range.` : longHaul ? `${d} mi away: far, but worth it for larger events.` : `${d} mi away: far for drop-off; best for big orders only.`)
   if (r.price_tier) {
@@ -190,6 +190,18 @@ export function fitScore(r: Restaurant, p: Prospect): Fit {
   }
   // Evidence from the organization's own website, once contacts have been researched.
   const a = p.research?.assessment
+  if(p.research){
+    const research=p.research
+    const count=a?.headcount
+    const size=count&&/staff|employees?|workers?|associates?|personnel|team members?/i.test(count.what)?count.value:0
+    const scale=size>=250?16:size>=100?12:size>=25?6:0
+    const blocked=a?.site_mismatch||a?.located_elsewhere?.length||a?.buys_food==='against'
+    const safe=research.people?.some(person=>person.email&&research.verified?.[person.email]?.safe===true&&research.verified[person.email].status==='safe')
+    const reach=blocked?-30:safe?15:research.people?.length?8:research.phone||research.phones?.length?4:research.website?0:-23
+    score+=reach;parts.push((reach>=0?'+':'')+reach+' reachability')
+    if(scale&&!blocked){score+=scale;parts.push('+'+scale+' reported staff')}
+    if(reach<0)reasons.push(blocked?'Check the listing and food policy before outreach.':'No website or phone on this listing.')
+  }
   if (a && a.buys_food !== 'unknown') {
     const adjustment=Number.isFinite(a.score_adjust)?a.score_adjust:0
     score += adjustment; parts.push((adjustment>=0?'+':'')+adjustment+' website')

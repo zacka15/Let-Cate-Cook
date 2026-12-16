@@ -9,9 +9,9 @@ import { pathToFileURL } from 'node:url'
 import { join } from 'node:path'
 
 const dir = mkdtempSync(join(tmpdir(), 'cook-'))
-await build({ entryPoints: ['src/cook/engine.ts', 'src/cook/plan.ts'], bundle: true, format: 'esm', platform: 'node', outdir: dir, logLevel: 'silent' })
+await build({ entryPoints: ['src/cook/actions.ts','src/cook/engine.ts', 'src/cook/plan.ts'], bundle: true, format: 'esm', platform: 'node', outdir: dir, logLevel: 'silent' })
 const { searchTypes, buyerCounts, inVertical, verticalFits, scoreLeads, VERTICALS } = await import(pathToFileURL(join(dir, 'engine.js')).href)
-const { webMatch, inferProfile, contactOptions, canCheck } = await import(pathToFileURL(join(dir, 'plan.js')).href)
+const { safeBuyer, webMatch, inferProfile, contactOptions, canCheck } = await import(pathToFileURL(join(dir, 'plan.js')).href)
 
 const listing = { placeId: 'r1', name: 'Fictional Trattoria', address: '1 Main St, Nashville, TN 37214, USA', location: { latitude: 36.17, longitude: -86.68 },
   primaryType: 'italian_restaurant', types: ['italian_restaurant', 'restaurant'], businessStatus: 'OPERATIONAL', phone: '', website: '', mapsUrl: '', hours: [], priceLevel: 'PRICE_LEVEL_MODERATE', priceRange: null }
@@ -94,7 +94,7 @@ test('no shared, unattached, stale or academic fallback on either screen',()=>{
 
 test('distinct opportunities, repeat evidence, safety holds and sample costs',()=>{
  const p={...inferProfile(listing),budget:'value',portable:true,events:false,balanced:false,style:'quick'}
- const facts={blocked:{...research,assessment:{buys_food:'against',signals:[],score_adjust:-20}},
+ const facts={other:research,office:research,blocked:{...research,assessment:{buys_food:'against',signals:[],score_adjust:-20}},
   project:{...research,assessment:{buys_food:'strong',signals:[{kind:'training',weight:1,label:'Training meals'}],score_adjust:8}}}
  const result=scoreLeads(listing,p,[lead('closing','title_closing',2),lead('project','construction',2),lead('office','corporate_office',4),lead('other','hospital',2,'medical'),lead('blocked','university',1,'school')],facts,10)
  assert.equal(result.picks.length,3)
@@ -135,4 +135,59 @@ test('manual Reoon requires named personal work address and an official source',
  for(const change of [{name:'Business Administration'},{source:'https://firm.test.bad.test'},{email:'info@firm.test'},{email:'tom@firm.test'},{email:'ana.park@wrong.test'}])
    assert.ok(!webMatch(research,{...input,...change}))
  assert.ok(!webMatch({...research,assessment:{site_mismatch:true}},input))
+})
+
+const {csv,draftEmail}=await import(pathToFileURL(join(dir,'actions.js')).href)
+test('rolls up abbreviations, campuses and bank branches while excluding food vendors',()=>{
+ const items=[['FoTL','corporate_office'],['Friends of the Library','corporate_office'],['Regional Bank - West','bank'],['Regional Bank Downtown Branch','bank'],['North State University','university'],['NSU Science Hall','university'],['South Cafe','corporate_office'],['West','restaurant']]
+ const leads=items.map(([name,t],i)=>({...lead('x'+i,t,2),name,types:[t]}))
+ const {rows}=scoreLeads(listing,inferProfile(listing),leads,{},10)
+ assert.equal(rows.length,3)
+ assert.ok(rows.every(x=>x.locations.length===2))
+ assert.equal(scoreLeads(listing,inferProfile(listing),leads,{},10,[{placeId:'x1',key:'',domain:''}]).rows.length,2)
+})
+test('safe export requires confirmed published identity, suppressing catch-all, guessed and unsafe results',()=>{
+ const email='ana.park@firm.test'
+ const fact={...research,people:[{...staff('Ana Park'),email}],emails:[{email,source,onDomain:true,role:false}]}
+ for(const [status,safe,show] of [['safe',true,true],['catch_all',true,false],['safe',false,false],['invalid',false,false]]){
+   const r={...fact,verified:{[email]:{status,safe}}}
+   const {rows}=scoreLeads(listing,inferProfile(listing),[{...lead('a','law_firm',2),name:'=unsafe'}],{a:r},10)
+   assert.equal(!!safeBuyer(r),show)
+   assert.equal(csv(rows).includes(email),show)
+   assert.ok(csv(rows).includes("'=unsafe"))
+   assert.equal(safeBuyer({...r,people:[staff('Ana Park',[email])]}),undefined)
+ }
+})
+test('size and contactability beat proximity, no role before research',()=>{
+ const p=inferProfile(listing)
+ const items=[lead('local','corporate_office',0.1),lead('staff','corporate_office',8)]
+ const {rows,picks}=scoreLeads(listing,p,items,{local:{...research,website:'',domain:''},staff:{...research,phone:'555',assessment:{buys_food:'unknown',headcount:{value:200,what:'employees'}}}},10)
+ assert.equal(rows[0].lead.placeId,'staff')
+ assert.ok(!picks.some(x=>x.row.lead.placeId==='local'))
+ assert.equal(scoreLeads(listing,p,items,{},10).rows[0].opportunity.contact,'Research pending')
+})
+test('branded street opener and buyer-specific copy avoid repeating city',()=>{
+ const kitchen={...listing,name:'Fictional Italia - River City',address:'123 Lovers Ln, River City, KY, USA'}
+ for(const [type,word] of [['university','campus'],['hospital','staff appreciation'],['event_venue','list of catering partners']]){
+   const row=scoreLeads(kitchen,inferProfile(kitchen),[lead('x',type,1)],{},10).rows[0]
+   const copy=draftEmail(kitchen,row,true)
+   if(type!=='event_venue')assert.ok(copy.startsWith('Subject: Fictional catering: Complimentary lunch'))
+   assert.ok(copy.includes('Fictional Italia on Lovers Lane'))
+   assert.equal(copy.split('River City').length,2)
+   assert.ok(copy.includes(word))
+ }
+})
+
+test('unreachable institution never qualifies for a tasting or a priority pick',()=>{
+ const facts={a:{...research,website:'',domain:'',pages:[]}}
+ const r=scoreLeads(listing,inferProfile(listing),[lead('a','hospital',1)],facts,5)
+ assert.equal(r.picks.length,0)
+ assert.equal(r.rows[0].drop.eligible,false)
+ assert.equal(r.samples.size,0)
+})
+test('unrelated domain is not validated by a corporate reference in the title',async()=>{
+ const {assessOrganization}=await import('../server/assessment.mjs')
+ const url='https://apparel.test'
+ const a=assessOrganization({name:'Fiction of the Library',website:url,pages:[{url,html:'<title>Apparel - Fiction of the Library</title>'}]})
+ assert.ok(a.site_mismatch)
 })

@@ -1,6 +1,14 @@
 # Let Cate Cook: the goal and where we are
 
-**Last updated December 15, 2026.** Live at https://letcatecook.netlify.app/cook/ (commit `3435ecd` on `main`).
+**Last updated December 16, 2026.** Production target https://letcatecook.netlify.app/cook/ on main.
+
+### Current V1 integration
+
+Start with 25 or 50 organizations by fit, grouped by probable parent and acronym. Check reported staff, reachability and site ownership. One automatic Reoon check per organization with a published person. Manual Google fallback. CSV exports only safe, published matches. Size, identity and branches still need field validation.
+
+Team mode uses existing Supabase permissions, Toast-linked buyers and sales_prospects history. The preview has no pipeline or private data. Gmail is not connected.
+
+**Proposed private contract for Ben.** Leave VITE_CATE_COOK_HANDOFF unset until Cate deploys an authenticated cook-handoff Supabase function. Verify operator and location on every request. The exclusions action returns ok, complete and accounts with key and domain, including prior orders, mail and opt-outs. For pipeline and gmail_draft, deduplicate by key, recheck eligibility and buyer verification, return ok, id and historyChecked. For Gmail resolve the sender, menu PDF and signature by location on the server. Create a draft without sending and confirm menuAttached, signatureAdded and senderMatched. See src/cook/team.ts. Never expose credentials in the browser.
 
 ## The goal
 
@@ -140,8 +148,8 @@ Every result gets recorded against the prospect, buyer type, template, offer, se
 | 1 | Diagnose | 🟡 Partial | Finds the restaurant by phone number or name through Google. Reads its website and catering page for price, minimum order, radius and event service. The owner can correct anything. | Toast history isn't connected. Sample drop capacity is typed in by hand. Not tested on a restaurant we don't know. |
 | 2 | Strategy | 🟡 Partial | Fit by buyer group with a reason for each. "Must-win" accounts. Sample drop picks with reasons. Opening move for each buyer type. | Not based on real results yet. No win-back or reorder plan, because that needs Toast data. Seasonal timing is generic. |
 | 3 | Prospects | 🟢 Works | 28 buyer types in 11 groups, with a type filter on each group (law, title, dental, insurance and more). Scores with reasons. | The "map" is dots on a blank board, not a real street map. The scores haven't been checked against real orders. |
-| 4 | Contact | 🟡 Half | Reads the prospect's website, including staff bio pages. Finds named people and their titles. Guesses emails from the company's pattern. Checks one address at a time with Reoon. Blocks generic inboxes like info@. | **No real web search:** the "search" is a Google link and a form you fill in by hand. No automatic "try the guesses until one verifies." Many prospects come back with no named person. |
-| 5 | Outreach | 🔴 Draft only | One suggested email per prospect that you copy and paste. | Templates per buyer type, batch approval, sending, follow-up sequences, opt-outs, daily send limits. **Cate already has Gmail sending and a send queue, so connect to them instead of rebuilding.** |
+| 4 | Contact | Partial | Staff research and one automatic Reoon check per eligible organization. | Increase named buyer coverage. |
+| 5 | Outreach | Partial | Buyer-specific copy, CSV, next steps and team pipeline insertion. | Connect authenticated Gmail, history and attachment mapping. |
 | 6 | Convert | 🔴 Missing | | Prospect statuses (contacted, replied, sample, quote, won, lost), reply tracking, call notes. Nothing is saved yet: close the tab and the work is gone. |
 | 7 | Coordinate | 🔴 Missing here | Cate has $0 sample drop orders and the kitchen workflow. "Have Cate run this" drafts an onboarding summary for the owner. | Booking a sample drop from here into Cate. The kitchen-visibility fix so the chef sees drops (spec already sent). |
 | 8 | Learn | 🔴 Missing | One manual check exists: the GReKo test of whether the score predicts reorders. | Recording outcomes (needs saved statuses from step 6), a monthly metrics report, comparison groups for sample drops, and a log of scoring changes. Fix the sample drop conversions Cate misses because the tasting and the order sit on different customer profiles (spec still needed). |
@@ -149,7 +157,7 @@ Every result gets recorded against the prospect, buyer type, template, offer, se
 ## What it takes to cover all eight steps
 
 ### Next (makes steps 3–5 real)
-1. **Contact finder.** A web search on the server that finds named people from LinkedIn, news and directories. For each person, try the guessed emails through Reoon until one verifies. One "Find contact" button. *Needs a search service key from Zack (Brave Search or Serper).*
+1. **Contact finder.** A web search on the server that finds named people from LinkedIn, news and directories. Prioritize published named addresses. Never promote guesses to ready-to-send. One "Find contact" button. *Needs a search service key from Zack (Brave Search or Serper).*
 2. **Real map.** A street map with pins colored by type, a radius circle and click-a-pin-opens-the-card.
 3. **Save the work.** Prospects, contacts, statuses and opt-outs saved and shared between us. *Decision for Ben: put Let Cate Cook's tables in Cate's database, or give it its own?*
 4. **Raise usage limits.** The code won't let Google and Reoon limits go above the free amounts, even if we pay. Make them settings.

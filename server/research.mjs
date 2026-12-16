@@ -16,7 +16,7 @@ const MAX_BYTES=400_000
 
 // Titles that usually book catering, best first.
 export const BOOKER_TITLES=[
- 'office coordinator','director of operations','workplace manager','workplace coordinator','executive administrator','director of administration','director of human resources','closing coordinator','escrow officer','dental office manager','office manager','practice manager','practice administrator','firm administrator','office administrator','executive assistant',
+ 'director of people and culture','human resources director','hr director','hr coordinator','hr business partner','people operations manager','events director','special events manager','event planner','administrative coordinator','department administrator','director of catering','director of special events','office coordinator','director of operations','workplace manager','workplace coordinator','executive administrator','director of administration','director of human resources','closing coordinator','escrow officer','dental office manager','office manager','practice manager','practice administrator','firm administrator','office administrator','executive assistant',
  'administrative assistant','events coordinator','event coordinator','event manager','events manager','director of events',
  'catering manager','director of sales','group sales manager','sales manager','hospitality coordinator','church administrator',
  'operations manager','workplace experience','facilities manager','hr manager','human resources manager','marketing coordinator',
@@ -75,8 +75,8 @@ export function extractContacts(pages,domain){
   for(const m of html.matchAll(/mailto:([^"'?\s>]+)/gi)){
    try{emails.set(decodeURIComponent(m[1]).toLowerCase(),url)}catch{continue}
   }
-  const lines=pageText(html)
-  for(const line of lines){
+  const lines=pageText(html).map(line=>line.replace(/\s*[|·–—,:-]?\s*[\w.+-]+@[\w.-]+\.[a-z]{2,}$/i,'').trim()).filter(Boolean)
+  for(const line of pageText(html)){
    for(const m of line.matchAll(/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g))emails.set(m[0].toLowerCase(),url)
    for(const m of line.matchAll(/(?:\+1[\s.-]?)?\(?\b\d{3}\)?[\s.-]\d{3}[\s.-]\d{4}\b/g))phones.add(m[0].trim())
   }
@@ -198,8 +198,10 @@ export async function researchProspect({placeId},{apiKey,fetch=globalThis.fetch,
   const guesses=listed?[]:candidates[i].filter(email=>!published.has(email)&&!sharedMailbox(email)&&candidates.filter(list=>list.includes(email)).length===1)
   return {...p,email:listed?.email||null,guesses}
  })
+ const assessment=assessOrganization({pages,people,website:home?.url||website,name:details.displayName?.text||'',address:typeof details.formattedAddress==='string'?details.formattedAddress:''})
+ if(assessment.site_mismatch||assessment.located_elsewhere?.length)return {website:'',phone,domain:'',pages:[],emails:[],phones:phone?[phone]:[],people:[],pattern:null,assessment,note:assessment.summary}
  return {website:home?.url||website,phone,domain,pages:pages.map(p=>p.url),emails:found.emails.filter(e=>people.some(p=>p.email===e.email)),phones:found.phones,people,pattern,
-  assessment:assessOrganization({pages,people,website,name:details.displayName?.text||'',address:typeof details.formattedAddress==='string'?details.formattedAddress:''}),
+  assessment,
   note:home?(people.length?'':'No named office manager or events contact on the site. Call and ask who books food for meetings.'):'The website could not be read automatically.'}
 }
 
