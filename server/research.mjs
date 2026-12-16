@@ -197,3 +197,46 @@ export async function verifyEmail(email,{reoonKey,fetch=globalThis.fetch,reserve
  const status=['safe','invalid','disabled','disposable','inbox_full','catch_all','role_account','spamtrap','unknown'].includes(j.status)?j.status:'unknown'
  return {email,status,safe:status==='safe'&&j.is_safe_to_send===true,score:Number.isFinite(j.overall_score)?j.overall_score:null}
 }
+
+// Extract only explicit catering terms. A dining menu price isn't a group quote.
+export function kitchenSignals(pages){
+ const result={sources:[]}
+ for(const page of pages){
+  const content=pageText(page.html).join(' ')
+  if(!/cater|group (?:orders?|meals?)|private events?/i.test(content+' '+page.url))continue
+  const price=content.match(/\$(\d{1,3}(?:\.\d{1,2})?)\s*(?:\/|per)\s*(?:guest|person|head)\b/i)
+  const minimum=content.match(/(?:minimum (?:catering )?order(?: of| is)?\s*:?\s*\$(\d+(?:\.\d+)?)|\$(\d+(?:\.\d+)?)\s+(?:catering |order )?minimum)/i)
+  const radius=content.match(/deliver(?:y|ies)?(?: available)?(?: within| up to| radius of| radius:)?\s+(\d+)[ -]miles?/i)
+  const portable=/boxed (?:meal|lunch)|drop[- ]off catering/i.test(content)
+  const events=/wedding catering|full[- ]service catering|cater weddings/i.test(content)
+  if(!(price||minimum||radius||portable||events))continue
+  if(price)result.perPerson??=Number(price[1])
+  if(minimum)result.minimum??=Number(minimum[1]||minimum[2])
+  if(radius)result.radius??=Number(radius[1])
+  if(portable)result.portable=true
+  if(events)result.events=true
+  result.sources.push(page.url)
+ }
+ return result
+}
+export async function readKitchen(restaurant,{fetch=globalThis.fetch}={}){
+ if(!restaurant.website)return restaurant
+ const scan=async()=>{
+   const home=await fetchPage(restaurant.website,{fetch,timeoutMs:1800})
+   if(!home)return restaurant
+   const links=[]
+   for(const m of home.html.matchAll(/<a\b[^>]*href=["']([^"'#]+)["'][^>]*>([\s\S]*?)<\/a>/gi)){
+     if(!/catering|private.events|menu/i.test(m[1]+m[2]))continue
+     try{
+       const u=new URL(m[1],home.url)
+       if(u.origin===new URL(home.url).origin&&u.href!==home.url&&!/\.pdf/i.test(u.pathname))links.push(u.href)
+     }catch{continue}
+   }
+   const targets=[...new Set(links)].sort((a,b)=>Number(/cater/i.test(b))-Number(/cater/i.test(a))).slice(0,2)
+   const pages=await Promise.all(targets.map(url=>fetchPage(url,{fetch,timeoutMs:1800}).catch(()=>null)))
+   return {...restaurant,kitchen:kitchenSignals([...pages.filter(Boolean),home])}
+ }
+ let timer
+ try{return await Promise.race([scan(),new Promise(resolve=>{timer=setTimeout(()=>resolve(restaurant),3900)})])}
+ catch{return restaurant}finally{clearTimeout(timer)}
+}

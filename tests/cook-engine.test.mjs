@@ -91,3 +91,30 @@ test('no shared, unattached, stale or academic fallback on either screen',()=>{
   assert.equal(contactOptions({...r,people:[staff('Business Administration',[email])]}).people.length,0)
  }
 })
+
+test('distinct opportunities, repeat evidence, safety holds and sample costs',()=>{
+ const p={...inferProfile(listing),budget:'value',portable:true,events:false,balanced:false,style:'quick'}
+ const facts={blocked:{...research,assessment:{buys_food:'against',signals:[],score_adjust:-20}},
+  project:{...research,assessment:{buys_food:'strong',signals:[{kind:'training',weight:1,label:'Training meals'}],score_adjust:8}}}
+ const result=scoreLeads(listing,p,[lead('closing','title_closing',2),lead('project','construction',2),lead('office','corporate_office',4),lead('other','hospital',2,'medical'),lead('blocked','university',1,'school')],facts,10)
+ assert.equal(result.picks.length,3)
+ assert.equal(result.picks[0].row.lead.placeId,'project')
+ assert.equal(new Set(result.picks.map(x=>x.row.lead.placeId)).size,3)
+ assert.ok(result.picks.every(x=>x.why&&x.move&&!x.row.opportunity.held))
+ assert.ok(!result.samples.has('blocked')&&!result.samples.has('closing'))
+ assert.ok(result.samples.has('project'))
+ assert.match(result.rows.find(x=>x.lead.placeId==='closing').drop.reason,/25/)
+})
+test('menu tiers overlap without double-counting a price match',()=>{
+ const p={...inferProfile(listing),budget:'value',portable:true}
+ const score=additional=>scoreLeads(listing,{...p,additional},[lead('a','law_firm',5)],{},10).rows[0].score
+ assert.equal(score(['value']),score([]))
+ assert.ok(score(['mid'])>=score([]))
+})
+
+test('balanced plates improve team fit without inventing a buffet service',()=>{
+ const score=balanced=>scoreLeads(listing,{...inferProfile(listing),portable:true,events:false,balanced},[lead('team','athletics',3)],{},10)
+ assert.equal(score(true).rows[0].score-score(false).rows[0].score,8)
+ assert.match(score(true).rows[0].breakdown,/team menu/)
+ assert.ok(!score(true).restaurant.service_types.includes('buffet'))
+})

@@ -43,7 +43,18 @@ export const BUYER_TYPES=[
  {key:'athletics',query:'sports club team',type:'sports_club',segment:'school'},
 ]
 const standardKeys=BUYER_TYPES.map(b=>b.key)
-const ownerTypes=[{key:'wedding_venue',query:'wedding venue',type:'wedding_venue',segment:'partner'}]
+const ownerTypes=[
+ {key:'title_closing',query:'title and escrow closing company',pattern:/\b(?:title|escrow|closings?|settlement services)\b/i,segment:'office'},
+ {key:'finance',query:'wealth management investment advisors private equity',pattern:/\b(?:capital|financial|investments?|private equity|wealth|asset management|advisors?)\b/i,segment:'office'},
+ {key:'architecture',query:'architecture engineering firm',pattern:/\b(?:architects?|architecture|engineering|engineers|design studio)\b/i,segment:'office'},
+ {key:'construction',query:'general contractor construction company',pattern:/\b(?:construction|builders?|contractors?|contracting)\b/i,segment:'office'},
+ {key:'software',query:'software technology company',pattern:/\b(?:software|technology|technologies|tech|digital solutions|systems|saas|computing)\b/i,segment:'office'},
+ {key:'creative',query:'creative marketing agency film production',pattern:/\b(?:creative|marketing|productions?|media|film|advertising|agency|studios?)\b/i,segment:'office'},
+ {key:'staffing',query:'staffing recruitment agency',pattern:/\b(?:staffing|recruiting|recruitment|personnel|workforce|talent)\b/i,segment:'office'},
+ {key:'health_admin',query:'healthcare management health technology headquarters',pattern:/\b(?:healthcare|health tech|health systems?|medical management|health services|health administration|health solutions)\b/i,segment:'office'},
+ {key:'nonprofit',query:'nonprofit foundation',pattern:/\b(?:foundation|nonprofit|charities|association|alliance|coalition|united way|network|outreach)\b/i,segment:'office'},
+ {key:'government',query:'local government department office',pattern:/\b(?:county|city of|department|municipal|government|public works|city hall|state of)\b/i,segment:'office'},
+{key:'wedding_venue',query:'wedding venue',type:'wedding_venue',segment:'partner'}]
 export const BUYER_KEYS=[...standardKeys,...ownerTypes.map(b=>b.key)]
 const METERS_PER_MILE=1609.344
 const placeIdPattern=/^[A-Za-z0-9_-]{10,300}$/
@@ -53,8 +64,8 @@ export class PlacesError extends Error{
 }
 
 export function monthlyCaps(env={}){
- // A configured cap may lower the default but never exceed the free tier.
- const cap=(name,sku)=>{const value=Number(env[name]);return Number.isInteger(value)&&value>=0?Math.min(value,FREE_MONTHLY[sku]):DEFAULT_CAPS[sku]}
+ // Explicit Netlify budgets may exceed the free tier. Team SQL retains its own ceiling.
+ const cap=(name,sku)=>{const value=Number(env[name]);return Number.isSafeInteger(value)&&value>=0?value:DEFAULT_CAPS[sku]}
  return {nearby_pro:cap('CATE_PLACES_NEARBY_MONTHLY_CAP','nearby_pro'),details_enterprise:cap('CATE_PLACES_DETAILS_MONTHLY_CAP','details_enterprise'),text_pro:cap('CATE_PLACES_TEXT_MONTHLY_CAP','text_pro')}
 }
 
@@ -70,7 +81,7 @@ const point=value=>value&&Number.isFinite(value.latitude)&&Number.isFinite(value
 const segmentOf=types=>SEGMENTS.find(segment=>types.some(type=>SEGMENT_TYPES[segment].includes(type)))||null
 
 async function call(url,init,{fetch,reserve,sku,timeoutMs=10000}){
- if(!(await reserve(sku)))throw new PlacesError('cap_reached','This month’s free-tier limit for this Google Places search is used up. It resets on the 1st.')
+ if(!(await reserve(sku)))throw new PlacesError('cap_reached','This month’s configured limit for this Google Places search is used up. It resets on the 1st.')
  let response
  try{response=await fetch(url,{...init,signal:AbortSignal.timeout(timeoutMs)})}catch{throw new PlacesError('unavailable','Google Places did not respond. Try again shortly.')}
  if(response.status===429)throw new PlacesError('google_quota','Google Places quota reached. Check the daily quota in Google Cloud.')
@@ -156,7 +167,7 @@ export async function searchTerritory({center,radiusMiles,buyerTypes=standardKey
   let body
   try{
    body=await call(`${PLACES_ORIGIN}/v1/places:searchText`,{method:'POST',headers:{'Content-Type':'application/json','X-Goog-Api-Key':apiKey,'X-Goog-FieldMask':NEARBY_FIELDS},
-    body:JSON.stringify({textQuery:buyer.query,includedType:buyer.type,strictTypeFiltering:true,pageSize:20,locationRestriction:{rectangle}})},{fetch,reserve,sku:'text_pro'})
+    body:JSON.stringify({textQuery:buyer.query,...(buyer.type?{includedType:buyer.type,strictTypeFiltering:true}:{}),pageSize:20,locationRestriction:{rectangle}})},{fetch,reserve,sku:'text_pro'})
   }catch(error){
    if(error instanceof PlacesError&&error.code!=='unavailable'&&!found.size)throw error
    warnings.push(`${buyer.query}: ${error instanceof PlacesError?error.message:'search failed'}`);continue
@@ -168,6 +179,7 @@ export async function searchTerritory({center,radiusMiles,buyerTypes=standardKey
    const distance=milesBetween(origin,location)
    if(distance>radiusMiles)continue
    const types=Array.isArray(place.types)?place.types.filter(t=>typeof t==='string').slice(0,30):[]
+   if(buyer.pattern && (!buyer.pattern.test(place.displayName?.text||'')||/restaurant|cafe|lodging|hospital|dentist|retail|store/.test(place.primaryType||'')||/title (loans?|pawn)|auto title/i.test(place.displayName?.text||'')))continue
    found.set(place.id,{placeId:place.id,name:text(place.displayName?.text,200),address:text(place.formattedAddress),location,
     segment:buyer.segment,buyerType:buyer.key,primaryType:text(place.primaryType,80),types,mapsUrl:text(place.googleMapsUri,500),distanceMiles:Math.round(distance*10)/10})
   }

@@ -106,7 +106,7 @@ function Console() {
           <p>Restaurant lookups: {usage.usage.details_enterprise} of {usage.caps.details_enterprise}</p>
           <p>Territory searches: {usage.usage.text_pro ?? 0} of {usage.caps.text_pro ?? 4500}</p>
           <p>Email checks (Reoon): {usage.usage.reoon ?? 0} of {usage.caps.reoon ?? 300}</p>
-          <p className="hint">Caps stay under Google's free tier. Calls stop at the cap.</p></div>}
+          <p className="hint">Calls stop at the configured monthly limit.</p></div>}
       </section>
       <section>{current ? <RestaurantDetail key={current.id} restaurant={current} refreshUsage={refreshUsage} onChanged={() => { void load(); refreshUsage() }} /> : <div className="card muted">Pick a restaurant to see its territory and strategy.</div>}</section>
     </div>
@@ -158,9 +158,10 @@ function RestaurantDetail({ restaurant: r, onChanged, refreshUsage }: { refreshU
   const [filter, setFilter] = useState<number>(30); const [group, setGroup] = useState('all'); const [open, setOpen] = useState<string | null>(null)
   const loadProspects = useCallback(async () => { setProspects(await store.prospects(r.id)) }, [r.id])
   // Organizations that already order from a Cate restaurant (team mode only; empty in preview).
-  const [customers, setCustomers] = useState<CateCustomer[]>([])
-  useEffect(() => { cateCustomers().then(x => setCustomers(x.customers)).catch(() => setCustomers([])) }, [])
-  const customerOf = useCallback((p: Prospect) => customers.length ? matchCustomer({ name: p.name, website: p.research?.website }, customers) : null, [customers])
+  const [customers, setCustomers] = useState<CateCustomer[]|null>(null)
+  const [historyFailed,setHistoryFailed]=useState(false)
+  useEffect(() => { cateCustomers().then(x => {if(!Array.isArray(x.customers))throw Error();setCustomers(x.customers)}).catch(() => setHistoryFailed(true)) }, [])
+  const customerOf = useCallback((p: Prospect) => customers?.length ? matchCustomer({ name: p.name, website: p.research?.website }, customers) : null, [customers])
   useEffect(() => { void loadProspects() }, [loadProspects])
 
   async function update(fields: Partial<Restaurant>) {
@@ -190,7 +191,7 @@ function RestaurantDetail({ restaurant: r, onChanged, refreshUsage }: { refreshU
   const groupCounts = Object.fromEntries(GROUPS.map(g => [g.key, inRange.filter(p => groupOf(p.buyer_type) === g.key).length]))
   const shown = inRange.filter(p => group === 'all' || groupOf(p.buyer_type) === group).map(p => ({ ...p, fit: fitScore(r, p) })).sort((a, b) => b.fit.score - a.fit.score)
   const counts = [10, 20, 30].map(m => prospects.filter(p => p.distance_miles <= m).length)
-  const plays = buildStrategy(r, prospects, customerOf)
+  const plays = customers ? buildStrategy(r, prospects, customerOf) : []
   const sample = r.google_place_id.startsWith('SAMPLE_')
 
   return <>
@@ -216,6 +217,7 @@ function RestaurantDetail({ restaurant: r, onChanged, refreshUsage }: { refreshU
 
     <div className="card">
       <h2>Strategy</h2>
+      {!customers&&<p role="status">{historyFailed?'Customer history unavailable. Outreach recommendations paused. Reload to retry.':'Checking buyer history…'}</p>}
       <div className="plays">{plays.map(play => <div key={play.key} className="play">
         <h3>{play.title} <span className="muted">({play.prospects.length})</span></h3>
         <p className="hint">{play.why}</p>
@@ -248,7 +250,7 @@ function RestaurantDetail({ restaurant: r, onChanged, refreshUsage }: { refreshU
           <td>{BUYERS[p.buyer_type || '']?.label ?? SEGMENT_LABEL[p.segment]}</td><td>{p.distance_miles}</td>
           <td><span className={`fit fit-${p.fit.score >= 70 ? 'high' : p.fit.score >= 50 ? 'mid' : 'low'}`}>{p.fit.score}</span></td>
           <td><select aria-label={`Status for ${p.name}`} value={p.status} onChange={e => setStatus(p, e.target.value)}>{Object.entries(STATUSES).map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></td></tr>
-          {open === p.id && <tr className="plan-row"><td colSpan={5}><ProspectPanel restaurant={r} refreshUsage={refreshUsage} prospect={p} customer={customerOf(p)} onChanged={loadProspects} /></td></tr>}</Fragment>)}
+          {open === p.id && customers && <tr className="plan-row"><td colSpan={5}><ProspectPanel restaurant={r} refreshUsage={refreshUsage} prospect={p} customer={customerOf(p)} onChanged={loadProspects} /></td></tr>}</Fragment>)}
         {!shown.length && <tr><td colSpan={5} className="muted">No organizations yet.</td></tr>}
       </tbody></table>
     </div>
@@ -259,6 +261,7 @@ function ProspectPanel({ restaurant, prospect, customer, onChanged, refreshUsage
   const brief = prospectBrief(restaurant, prospect), plan = prospectPlan(restaurant, prospect)
   if (!brief || !plan) return <p className="muted">No plan yet for this kind of organization.</p>
   const a = prospect.research?.assessment
+  if(restaurant.cate_offer==='group_dining'||['not_a_fit','do_not_contact','blocked','opted_out'].includes(prospect.status)||a?.site_mismatch||a?.located_elsewhere?.length||a?.buys_food==='against')return <p>Hold catering outreach. Check service, restrictions and location.</p>
   return <div className="brief">
     <p className="brief-offer"><strong>{brief.offer}</strong> · aim for {brief.goal}</p>
     <ul className="brief-why">{brief.reasons.map(x => <li key={x}>{x}</li>)}</ul>

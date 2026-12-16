@@ -2,11 +2,11 @@ import {sharedMailbox, personalForms} from '../../server/mailbox.mjs'
 import type {PlaceRestaurant, TerritoryOrganization} from '../places'
 import type {Research} from '../store'
 
-export type Listing = PlaceRestaurant
+export type Listing = PlaceRestaurant & { kitchen?: {perPerson?:number; minimum?:number; radius?:number; portable?:boolean; events?:boolean; sources:string[]} }
 export type Lead = TerritoryOrganization
 export type Style = 'quick' | 'casual' | 'full'
 export type Budget = 'value' | 'mid' | 'premium' | 'unknown'
-export type Profile = {style: Style; budget: Budget; cuisine: string; portable: boolean; balanced: boolean; events: boolean}
+export type Profile = {style: Style; budget: Budget; additional?: Budget[]; cuisine: string; portable: boolean; balanced: boolean; events: boolean}
 export const styles = {quick:'Fast casual', casual:'Sit-down casual', full:'Upscale dining'}
 export const budgets = {value:'Under $20',mid:'$20–45',premium:'Over $45',unknown:'Not set'}
 export const miles = [3,5,10,15,20,30]
@@ -43,7 +43,8 @@ export function inferProfile(p:Listing):Profile {
     budget==='value'||has('fast_food_restaurant','sandwich_shop','meal_takeaway','salad_shop')&&budget==='unknown'||/street food|\bbowls?\b|fast casual/.test(name)?'quick':'casual'
   const balanced=/\b(greek|mediterranean|salads?|healthy|grain bowls?|poke|vegan)\b/i.test(cuisine+' '+name)||has('salad_shop','health_food_restaurant')
   // Dining style is a suggestion. Verify actual catering formats before making an offer.
-  return {cuisine,budget,style,balanced,portable:style!=='full',events:style==='full'||(style==='casual'&&/italian|trattoria|ristorante|banquet/i.test(cuisine+' '+name))}
+  const k=p.kitchen, price=k?.perPerson
+  return {cuisine,budget:price?(price<20?'value':price<=45?'mid':'premium'):budget,style,balanced,portable:k?.portable??(style!=='full'),events:k?.events??(style==='full'||(style==='casual'&&/italian|trattoria|ristorante|banquet/i.test(cuisine+' '+name)))}
 }
 
 // Published addresses must match both the website and the organization domain.

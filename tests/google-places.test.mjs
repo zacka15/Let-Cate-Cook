@@ -1,7 +1,7 @@
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
 import {readFileSync,readdirSync} from 'node:fs'
-import {lookupRestaurant,searchNearbyOrganizations,monthlyCaps,NEARBY_FIELDS,RESTAURANT_FIELDS,SEGMENT_TYPES,PlacesError} from '../server/google-places.mjs'
+import {searchTerritory,lookupRestaurant,searchNearbyOrganizations,monthlyCaps,NEARBY_FIELDS,RESTAURANT_FIELDS,SEGMENT_TYPES,PlacesError} from '../server/google-places.mjs'
 import {handleGooglePlaces} from '../server/google-places-http.mjs'
 
 // All network and database access below is fake. No Google request is made.
@@ -75,10 +75,10 @@ test('Google errors map to plain messages without leaking details',async()=>{
  }
 })
 
-test('configured caps can lower the default but never exceed the free tier',()=>{
+test('explicit Google budgets can exceed defaults',()=>{
  assert.deepEqual(monthlyCaps({}),{nearby_pro:4500,details_enterprise:900,text_pro:4500})
  assert.deepEqual(monthlyCaps({CATE_PLACES_NEARBY_MONTHLY_CAP:'100',CATE_PLACES_DETAILS_MONTHLY_CAP:'50'}),{nearby_pro:100,details_enterprise:50,text_pro:4500})
- assert.deepEqual(monthlyCaps({CATE_PLACES_NEARBY_MONTHLY_CAP:'99999',CATE_PLACES_DETAILS_MONTHLY_CAP:'-1'}),{nearby_pro:5000,details_enterprise:900,text_pro:4500})
+ assert.deepEqual(monthlyCaps({CATE_PLACES_NEARBY_MONTHLY_CAP:'99999',CATE_PLACES_DETAILS_MONTHLY_CAP:'-1'}),{nearby_pro:99999,details_enterprise:900,text_pro:4500})
 })
 
 test('the usage cap migration is service-only and bounded by the free tier',()=>{
@@ -150,4 +150,10 @@ test('find a restaurant by name: Text Search Pro fields only, five matches, Nash
  assert.ok(!/websiteUri|nationalPhoneNumber|priceLevel/.test(FIND_FIELDS))
  assert.equal(JSON.parse(calls[0].init.body).pageSize,5)
  await assert.rejects(findRestaurants('x',{apiKey:'k',fetch,reserve:async()=>true}),/two characters/)
+})
+
+test('closing offices are distinct from lenders and unrelated results',async()=>{
+ const {fetch}=fakeFetch(()=>({body:{places:['Field Title & Escrow','Local Title Loans','Big Plaza'].map((name,i)=>near('p'+i,0.01,{displayName:{text:name}}))}}))
+ const r=await searchTerritory({center,radiusMiles:5,buyerTypes:['title_closing']},{apiKey:'test',fetch,reserve:allow})
+ assert.deepEqual(r.organizations.map(x=>x.name),['Field Title & Escrow'])
 })

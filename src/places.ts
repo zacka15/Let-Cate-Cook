@@ -4,6 +4,7 @@ import type { Research } from './store'
 export type Segment = 'office' | 'medical' | 'school' | 'partner'
 type Point = { latitude: number; longitude: number }
 export type PlaceRestaurant = {
+  kitchen?:{perPerson?:number;minimum?:number;radius?:number;portable?:boolean;events?:boolean;sources:string[]}
   placeId: string; name: string; address: string; location: Point; primaryType: string; types: string[]
   businessStatus: string; phone: string; website: string; mapsUrl: string; hours: string[]; priceLevel: string
   priceRange: { start: string | null; end: string | null; currency: string } | null

@@ -1,3 +1,4 @@
+import {readKitchen} from './research.mjs'
 import {createClient} from '@supabase/supabase-js'
 import {buildCustomerIndex} from './customer-keys.mjs'
 import {researchProspect,verifyEmail} from './research.mjs'
@@ -81,7 +82,7 @@ export async function handleGooglePlaces(request,config,{makeClient=createClient
   if(command.action==='research')return json(await researchProspect({placeId:command.placeId},options))
   const center={latitude:command.latitude,longitude:command.longitude}
   const result=command.action==='find'?await findRestaurants(command.query,options)
-   :command.action==='restaurant'?{restaurant:await lookup(command.placeId,options)}
+   :command.action==='restaurant'?{restaurant:await readKitchen(await lookup(command.placeId,options),{fetch})}
    :command.action==='territory'?await territory({center,radiusMiles:command.radiusMiles,buyerTypes:command.buyerTypes},options)
    :await search({center:{latitude:command.latitude,longitude:command.longitude},radiusMiles:command.radiusMiles,segments:command.segments},options)
   return json(result)

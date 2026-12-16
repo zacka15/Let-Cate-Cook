@@ -4,12 +4,16 @@
 import { BUYERS, fitScore, prospectBrief } from '../buyers'
 import { buildStrategy, samplePriority } from '../strategy'
 import type { Prospect, Research, Restaurant } from '../store'
+import {contactOptions} from './plan'
 import type { Lead, Listing, Profile } from './plan'
 
 // The verticals a restaurant chooses from on screen 2. Each searches several buyer types.
 export type Vertical = { key: string; label: string; types: string[]; partner?: boolean }
 export const VERTICALS: Vertical[] = [
-  { key: 'offices', label: 'Offices & professional firms', types: ['corporate_office', 'law_firm', 'accounting_firm', 'real_estate_office', 'insurance_agency', 'car_dealer', 'bank'] },
+  { key: 'offices', label: 'Offices & professional firms', types: ['title_closing','corporate_office', 'law_firm', 'accounting_firm', 'real_estate_office', 'insurance_agency', 'car_dealer', 'bank'] },
+  { key: 'business', label:'Finance, technology & health administration',types:['finance','software','health_admin'] },
+  { key: 'projects', label:'Design, construction, creative & staffing',types:['architecture','construction','creative','staffing'] },
+  { key: 'civic', label:'Nonprofits & government',types:['nonprofit','government'] },
   { key: 'healthcare', label: 'Medical & dental practices', types: ['medical_practice', 'dental_office', 'physical_therapy'] },
   { key: 'hospitals', label: 'Hospitals', types: ['hospital'] },
   { key: 'campus', label: 'Universities & schools', types: ['university', 'school'] },
@@ -24,13 +28,13 @@ export const verticalOf = (buyerType: string) => VERTICALS.find(v => v.types.inc
 export function asRestaurant(listing: Listing, p: Profile): Restaurant {
   const tier = p.budget === 'value' ? 'under_20' : p.budget === 'mid' ? '20_to_45' : p.budget === 'premium' ? 'over_45'
     : p.style === 'full' ? 'over_45' : p.style === 'quick' ? 'under_20' : null
-  const services = [...(p.portable ? ['drop_off', 'boxed'] : []), ...(p.balanced ? ['buffet'] : []), ...(p.events ? ['full_service', 'buffet', 'group_dining'] : [])]
+  const services = [...(p.portable ? ['drop_off', 'boxed'] : []), ...(p.events ? ['full_service', 'buffet', 'group_dining'] : [])]
   const cuisineType = p.cuisine.trim() ? p.cuisine.trim().toLowerCase().replace(/[^a-z]+/g, '_') + '_restaurant' : null
   return {
     id: 'preview', org_id: 'preview', google_place_id: listing.placeId, name: listing.name, address: listing.address, phone: listing.phone || null,
     website: listing.website || null, google_maps_uri: listing.mapsUrl || null, google_price_level: listing.priceLevel || null,
     google_types: [...(cuisineType ? [cuisineType] : []), ...listing.types.filter(t => !t.endsWith('_restaurant') || t === 'fine_dining_restaurant' || t === 'fast_food_restaurant')],
-    price_tier: tier, service_types: [...new Set(services)], cate_offer: null, volume_band: null, sending_mode: 'cate_portfolio',
+    balanced_menu:p.balanced, catering_tiers:[...(tier?[tier]:[]),...(p.additional||[]).map(t=>t==='value'?'under_20':t==='mid'?'20_to_45':'over_45')], price_tier: tier, service_types: [...new Set(services)], cate_offer: null, volume_band: null, sending_mode: 'cate_portfolio',
     latitude: listing.location.latitude, longitude: listing.location.longitude, location_fetched_at: null, created_at: new Date().toISOString(),
   }
 }
@@ -53,7 +57,7 @@ export function verticalFits(listing: Listing, p: Profile): VerticalFit[] {
     const scores = vertical.types.map(t => fitScore(r, { ...asProspect({ placeId: t, name: t, address: '', location: { latitude: 0, longitude: 0 }, segment: 'office', buyerType: t, distanceMiles: 5, primaryType: '', types: [], mapsUrl: '' }) }).score)
     const best = Math.max(...scores)
     const b = BUYERS[vertical.types[0]]
-    const fitsService = r.service_types.some(s => vertical.types.some(t => BUYERS[t]?.serviceFit.includes(s)))
+    const fitsService = (vertical.key !== 'events'||p.events) && r.service_types.some(s => vertical.types.some(t => BUYERS[t]?.serviceFit.includes(s)))
     const level: VerticalFit['level'] = !fitsService ? 'weak' : best >= 72 ? 'strong' : best >= 60 ? 'good' : 'weak'
     return { vertical, level, why: whyFits(vertical.key, food, p, r.price_tier, fitsService), occasions: b?.occasions.slice(0, 3) ?? [] }
   }).sort((a, b) => order(a.level) - order(b.level))
@@ -64,8 +68,11 @@ function whyFits(key: string, food: string, p: Profile, tier: string | null, fit
   const price = tier ? PRICE[tier] + ' ' : ''
   if (!fitsService) return key === 'events' || key === 'hotels' ? 'Needs full-service or buffet catering. Turn on formal events below if your kitchen can staff them.' : 'Usually orders drop-off or boxed meals. Turn on boxed meals below if you offer them.'
   switch (key) {
-    case 'offices': return `Your ${price}${food}menu fits client meetings and team lunches. Law, accounting and title firms reorder most often.`
-    case 'healthcare': return `Practices feed staff and host rep lunches every week. ${p.portable ? 'Boxed meals fit their short lunch window.' : 'Ask whether they take buffet setups.'}`
+    case 'offices': return `Your ${price}${food}menu fits client meetings and team lunches. Test recurring closing days, training sessions and depositions.`
+    case 'business': return 'Look for investor presentations, onsite days and regional training.'
+    case 'projects': return 'Offer crew lunches, design reviews or orientation meals.'
+    case 'civic': return 'Check vendor approval and budget before a board or department meeting.'
+    case 'healthcare': return `Ask about staff meals and rep lunches. ${p.portable ? 'Boxed meals fit their short lunch window.' : 'Ask whether they take buffet setups.'}`
     case 'hospitals': return 'Units and departments order on their own. One good department lunch leads to the next. Worth a sample drop.'
     case 'campus': return 'Departments, athletics and orientations order through the year. Start with one department; check campus dining rules.'
     case 'athletics': return `Team meals before and after games, paid per player. ${p.balanced ? 'Balanced plates with protein fit what coaches want.' : ''}`.trim()
@@ -77,7 +84,7 @@ function whyFits(key: string, food: string, p: Profile, tier: string | null, fit
 }
 
 // Screen 3: every lead scored with the original engine, plus sample drop candidates.
-export type Scored = { lead: Lead; prospect: Prospect; drop: ReturnType<typeof samplePriority>; score: number; reasons: string[]; label: string; vertical: Vertical | undefined }
+export type Scored = { opportunity:ReturnType<typeof opportunity>; lead: Lead; prospect: Prospect; drop: ReturnType<typeof samplePriority>; score: number; reasons: string[]; breakdown?:string; label: string; vertical: Vertical | undefined }
 export function scoreLeads(listing: Listing, p: Profile, leads: Lead[], facts: Record<string, Research>, radius: number) {
   const r = asRestaurant(listing, p)
   const seen = new Set<string>()
@@ -87,11 +94,61 @@ export function scoreLeads(listing: Listing, p: Profile, leads: Lead[], facts: R
     seen.add(lead.placeId)
     const prospect = asProspect(lead, facts[lead.placeId])
     const fit = fitScore(r, prospect)
-    rows.push({ lead, prospect, drop: samplePriority(r,{...prospect,fit:fit.score}), score: fit.score, reasons: fit.reasons, label: BUYERS[lead.buyerType]?.label ?? 'Organization', vertical: verticalOf(lead.buyerType) })
+    rows.push({ opportunity:opportunity(r,prospect,fit.score), lead, prospect, drop: samplePriority(r,{...prospect,fit:fit.score}), score: fit.score, reasons: fit.reasons, breakdown:fit.breakdown, label: BUYERS[lead.buyerType]?.label ?? 'Organization', vertical: verticalOf(lead.buyerType) })
   }
   rows.sort((a, b) => b.score - a.score || a.lead.distanceMiles - b.lead.distanceMiles)
   const plays = buildStrategy(r, rows.map(x => x.prospect))
   const samples = new Set((plays.find(x => x.key === 'samples')?.prospects ?? []).map(x => x.id))
-  return { rows, samples, restaurant: r }
+  return { rows, samples, restaurant: r, picks:mustWin(rows) }
 }
 export const brief = (r: Restaurant, p: Prospect) => prospectBrief(r, p)
+
+// Pilot takeaway: recurring office lunches deserve a dedicated discovery lane.
+// Never assign a private customer's past purchases to a new account.
+function opportunity(r:Restaurant,p:Prospect,fit:number){
+  const type=p.buyer_type||'', buyer=BUYERS[type], a=p.research?.assessment
+  const service=(!['event_venue','wedding_venue'].includes(type)||r.service_types.includes('full_service'))&&buyer?.serviceFit.some(x=>r.service_types.includes(x))
+  const held=!service||!!(a?.site_mismatch||a?.located_elsewhere?.length||a?.buys_food==='against')
+  const signals=(a?.signals||[]).filter(s=>s.weight>0)
+  const regular=signals.find(s=>['training','staff_meals','rep_lunch','meetings'].includes(s.kind))
+  const partner=signals.find(s=>s.kind==='vendor_list')
+  const multi=a?.locations&&a.locations.value>=2?a.locations:null
+  const staff=a?.headcount && !/rooms?|beds?|families|^members$|congregants/i.test(a.headcount.what)?a.headcount:null
+  const who=contactOptions(p.research||undefined).people.sort((a,b)=>Number(b.options.some(e=>e.kind==='Published'))-Number(a.options.some(e=>e.kind==='Published')))[0]
+  const lunch=type==='corporate_office'||type==='title_closing'||type==='law_firm'
+  const office=lunch&&r.service_types.includes('drop_off')&&r.catering_tiers?.some(t=>t!=='over_45')
+  const referral=!!partner||!!multi
+  const potential=held?'Review':referral||staff&&staff.value>=100?'High':regular||a?.buys_food==='strong'||staff&&staff.value>=25?'Promising':'Unconfirmed'
+  const evidence=held?'Check service, location and food restrictions.':[
+    partner?.label,multi&&multi.value+' '+multi.what+' mentioned',regular?.label,staff&&staff.value+' '+staff.what+' mentioned',
+    a?.buys_food==='strong'&&'Strong meal evidence'
+  ].filter(Boolean).join(' · ')||buyer?.why||'Confirm the buying occasion.'
+  const contact=who?who.name+' · '+who.title:'Ask for the '+(buyer?.bookers[0]||'organizer')
+  const reach=who?.options.some(o=>o.kind==='Published')?3:who?2:p.research?.phone?1:0
+  const large=referral?3:staff&&staff.value>=100?2:buyer?.size==='large'||['event_venue','wedding_venue','hotel'].includes(type)?1:0
+  return {held,contact,potential,evidence,referral:!held&&referral,office,reach,large,fit,regular:!!regular}
+}
+
+export function mustWin(rows:Scored[]){
+  const available=rows.filter(x=>!x.opportunity.held&&x.score>=50)
+  const picks:{row:Scored; goal:string; why:string; move:string}[]=[]
+  const used=new Set<string>()
+  const family=(x:Scored)=>x.lead.name.toLowerCase().replace(/[^a-z0-9 ]/g,'').split(/\s+/).slice(0,2).join(' ')
+  function choose(goal:string,priority:(x:Scored)=>number,reason:(x:Scored)=>string){
+    const row=available.filter(x=>!used.has(family(x))&&priority(x)>0)
+      .sort((a,b)=>priority(b)-priority(a)||b.score-a.score||a.lead.distanceMiles-b.lead.distanceMiles)[0]
+    if(!row)return
+    used.add(family(row))
+    picks.push({row,goal,why:reason(row),move:BUYERS[row.lead.buyerType].opener})
+  }
+  choose('Repeat orders',x=>x.opportunity.regular?3:x.opportunity.office?2:BUYERS[x.lead.buyerType].cateringScore>=30?1:0,
+    x=>x.opportunity.regular?x.opportunity.evidence:x.opportunity.office?'Prior buyers included repeat office accounts. Confirm this team’s lunch schedule.':BUYERS[x.lead.buyerType].why)
+  choose('Account value',x=>x.opportunity.large,x=>x.opportunity.evidence)
+  choose('First order',x=>x.opportunity.reach+1,x=>x.opportunity.reach>=2?'A named contact is listed on the website.':x.opportunity.evidence)
+  while(picks.length<3){
+    const n=picks.length
+    choose('Strong fit',x=>x.score,x=>x.opportunity.evidence)
+    if(n===picks.length)break
+  }
+  return picks
+}

@@ -10,12 +10,22 @@ export type Buyer = {
 }
 
 export const BUYERS: Record<string, Buyer> = {
-  corporate_office: { label: 'Corporate office', cateringScore: 38, size: 'large', tierFit: ['20_to_45', 'over_45'], serviceFit: ['drop_off', 'buffet', 'boxed'],
+  title_closing: {"label":"Title & closing","cateringScore":34,"size":"medium","tierFit":["under_20","20_to_45"],"serviceFit":["drop_off","boxed","buffet"],"bookers":["Closing coordinator","Office manager"],"occasions":["Closing-day lunches","Team meetings"],"opener":"Ask when back-to-back closings leave the team eating in.","timing":"Ahead of month end","why":"A closing calendar can turn one introduction into regular lunches."},
+  finance: {"label":"Finance & investments","cateringScore":33,"size":"medium","tierFit":["under_20","20_to_45","over_45"],"serviceFit":["drop_off","boxed","buffet","full_service"],"bookers":["Executive assistant","Office manager"],"occasions":["Investor presentations","Team meetings"],"opener":"Offer a client lunch for the next portfolio review.","timing":"Before quarterly reviews","why":"Client visits and investor meetings can support higher spend."},
+  architecture: {"label":"Architecture & engineering","cateringScore":29,"size":"medium","tierFit":["under_20","20_to_45","over_45"],"serviceFit":["drop_off","boxed","buffet","full_service"],"bookers":["Studio manager","Office manager"],"occasions":["Project reviews","Team meetings"],"opener":"Ask about the next client design review.","timing":"Before project deadlines","why":"Design presentations bring clients and project teams together."},
+  construction: {"label":"Construction & contractors","cateringScore":30,"size":"large","tierFit":["under_20","20_to_45"],"serviceFit":["drop_off","boxed","buffet"],"bookers":["Project coordinator","Office manager"],"occasions":["Jobsite safety meetings","Team meetings"],"opener":"Confirm jobsite access and offer labeled crew meals.","timing":"Before the morning safety meeting","why":"Recurring safety meetings can bring crews together."},
+  software: {"label":"Software & technology","cateringScore":32,"size":"large","tierFit":["under_20","20_to_45"],"serviceFit":["drop_off","boxed","buffet"],"bookers":["Workplace coordinator","Office manager"],"occasions":["Team onsite days","Team meetings"],"opener":"Find the day hybrid teams meet in person.","timing":"Before monthly onsite days","why":"Concentrated office days are an opening for team meals."},
+  creative: {"label":"Creative & production","cateringScore":29,"size":"medium","tierFit":["under_20","20_to_45","over_45"],"serviceFit":["drop_off","boxed","buffet"],"bookers":["Producer","Office manager"],"occasions":["Production crew lunches","Team meetings"],"opener":"Confirm call times and offer individually labeled meals.","timing":"During preproduction","why":"A multi-day production can require several meal deliveries."},
+  staffing: {"label":"Staffing & recruiting","cateringScore":28,"size":"medium","tierFit":["under_20","20_to_45"],"serviceFit":["drop_off","boxed","buffet"],"bookers":["Recruiting coordinator","Office manager"],"occasions":["Candidate orientations","Team meetings"],"opener":"Ask how often onboarding cohorts arrive.","timing":"Ahead of the next intake","why":"New-hire cohorts create repeat meal occasions."},
+  health_admin: {"label":"Health administration & health tech","cateringScore":33,"size":"large","tierFit":["under_20","20_to_45"],"serviceFit":["drop_off","boxed","buffet"],"bookers":["Training coordinator","Office manager"],"occasions":["Regional staff trainings","Team meetings"],"opener":"Ask who hosts cross-clinic training days.","timing":"Before the next training cycle","why":"One coordinator may organize several sites."},
+  nonprofit: {"label":"Nonprofits & foundations","cateringScore":27,"size":"medium","tierFit":["under_20","20_to_45","over_45"],"serviceFit":["drop_off","boxed","buffet","full_service"],"bookers":["Development coordinator","Office manager"],"occasions":["Volunteer appreciation meals","Team meetings"],"opener":"Ask about the next volunteer day and budget.","timing":"Ahead of campaign launches","why":"Volunteer days and board meetings suit different budgets."},
+  government: {"label":"Government offices","cateringScore":26,"size":"large","tierFit":["under_20","20_to_45"],"serviceFit":["drop_off","boxed","buffet"],"bookers":["Department administrator","Office manager"],"occasions":["Department workshops","Team meetings"],"opener":"Check approved vendor rules and purchase order requirements.","timing":"Before a scheduled workshop","why":"Department training can recur once vendor requirements are met."},
+  corporate_office: { label: 'Corporate & regional HQ', cateringScore: 38, size: 'large', tierFit: ['under_20','20_to_45', 'over_45'], serviceFit: ['drop_off', 'buffet', 'boxed'],
     occasions: ['Weekly team lunches', 'Board and client meetings', 'Trainings and onboarding', 'Quarterly all-hands', 'Holiday parties'],
     bookers: ['Office Manager', 'Executive Assistant', 'Workplace Experience Manager', 'Facilities Coordinator'],
-    opener: 'Drop a sample lunch for the office team and offer a standing weekly or monthly lunch order.', timing: 'Tuesday to Thursday, late morning. Avoid Mondays and month-end.',
+    opener: 'Ask who arranges team lunches and whether they rotate restaurants.', timing: 'Tuesday to Thursday, late morning. Avoid Mondays and month-end.',
     why: 'Recurring meetings and staff lunches make offices the most dependable repeat buyers.' },
-  law_firm: { label: 'Law firm', cateringScore: 34, size: 'medium', tierFit: ['20_to_45', 'over_45'], serviceFit: ['drop_off', 'boxed', 'buffet'],
+  law_firm: { label: 'Law firm', cateringScore: 34, size: 'medium', tierFit: ['under_20','20_to_45', 'over_45'], serviceFit: ['drop_off', 'boxed', 'buffet'],
     occasions: ['Depositions and all-day mediations', 'Client meetings', 'CLE lunch-and-learns', 'Associate and summer-associate events'],
     bookers: ['Office Manager', 'Firm Administrator', 'Legal Assistant to the managing partner', 'Marketing Coordinator'],
     opener: 'Offer boxed lunches for depositions and mediations, with ordering ready on short notice.', timing: 'Weekday mornings. Firms plan depositions days ahead.',
@@ -143,45 +153,52 @@ function angle(p: Profile, buyerType: string, restaurant: string): string | null
   return up ? pair[0] : p.style === 'casual' ? pair[1] : pair[1]
 }
 
-export type Fit = { score: number; reasons: string[] }
+export type Fit = { breakdown?:string; score: number; reasons: string[] }
 
 // Fit score 0-100 with plain-language reasons (top score is about 82). A first pass; tune with real results.
 export function fitScore(r: Restaurant, p: Prospect): Fit {
   const b = BUYERS[p.buyer_type || '']
   if (!b) return { score: 30, reasons: ['Found by a general search; buyer type unknown.'] }
   const reasons: string[] = [b.why]
+  const parts = [b.cateringScore+' buyer type']
   let score = b.cateringScore
+  if (r.balanced_menu && p.buyer_type==='athletics'){
+    score+=8
+    parts.push('+8 team menu')
+    reasons.push('Balanced meals with protein and sides fit team travel.')
+  }
   const profile = restaurantProfile(r), weight = STYLE_WEIGHT[p.buyer_type || '']
   if (weight && profile.style !== 'mid') {
-    const w = weight[profile.style]; score += w
+    const w = weight[profile.style]; score += w; if(w)parts.push((w>0?'+':'')+w+' style')
     if (w >= 8) reasons.unshift(`Strong match for an ${profile.label}: this kind of organization usually buys at your level.`)
     else if (w <= -8) reasons.unshift(`Weaker match for an ${profile.label}: this kind of organization usually spends less per person.`)
   }
-  const sizePts = { small: 4, medium: 8, large: 12 }[b.size]; score += sizePts
+  const sizePts = { small: 4, medium: 8, large: 12 }[b.size]; score += sizePts; parts.push('+'+sizePts+' typical size')
   if (b.size === 'large') reasons.push('Large organization: bigger orders and several people who can book.')
   // Distance matters more for drop-off and boxed meals than for full-service events.
   const longHaul = r.service_types.includes('full_service') || r.service_types.includes('buffet')
   const d = p.distance_miles
-  const distPts = d <= 3 ? 20 : d <= 10 ? 15 : d <= 20 ? (longHaul ? 9 : 5) : (longHaul ? 5 : 1)
-  score += distPts
+  const distPts = 20 * Math.exp(-Math.max(0,d)/(longHaul ? 22 : 13))
+  score += distPts; parts.push('+'+distPts.toFixed(1)+' distance')
   reasons.push(d <= 3 ? `${d} mi away: easy delivery and good for sample drops.` : d <= 10 ? `${d} mi away: within normal delivery range.` : longHaul ? `${d} mi away: far, but worth it for larger events.` : `${d} mi away: far for drop-off; best for big orders only.`)
   if (r.price_tier) {
-    if (b.tierFit.includes(r.price_tier as 'under_20')) { score += 8; reasons.push(`Usually buys at the restaurant’s price point (${TIER_LABEL[r.price_tier]} per person).`) }
-    else { score -= 5; reasons.push(`Usually spends at a different price point than ${TIER_LABEL[r.price_tier]} per person.`) }
+    if ((r.catering_tiers || [r.price_tier]).some(t=>b.tierFit.includes(t as 'under_20'))) { score += 8; parts.push('+8 price'); reasons.push(`A selected catering price fits this buyer type.`) }
+    else { score -= 5; parts.push('-5 price'); reasons.push(`Usually spends at a different price point than ${TIER_LABEL[r.price_tier]} per person.`) }
   }
   if (r.service_types.length) {
-    if (r.service_types.some(s => b.serviceFit.includes(s))) { score += 4 } else { score -= 6; reasons.push('Usually orders a style of service this restaurant doesn’t offer.') }
+    if (r.service_types.some(s => b.serviceFit.includes(s))) { score += 4; parts.push('+4 service') } else { score -= 6; parts.push('-6 service'); reasons.push('Usually orders a style of service this restaurant doesn’t offer.') }
   }
   // Evidence from the organization's own website, once contacts have been researched.
   const a = p.research?.assessment
   if (a && a.buys_food !== 'unknown') {
-    score += a.score_adjust
+    const adjustment=Number.isFinite(a.score_adjust)?a.score_adjust:0
+    score += adjustment; parts.push((adjustment>=0?'+':'')+adjustment+' website')
     const quote = a.signals.find(s => s.weight > 0)?.quote
     reasons.unshift(a.buys_food === 'strong' || a.buys_food === 'some'
       ? `Their website: ${a.summary}${quote ? ` (“${quote}”)` : ''}`
       : `Their website: ${a.summary}`)
   }
-  return { score: Math.max(0, Math.min(100, Math.round(score))), reasons }
+  return { score: Math.max(0, Math.min(100, Math.round(score))), reasons, breakdown:parts.join(' · ') }
 }
 
 export type ProspectPlan = { headline: string; occasions: string[]; bookers: string[]; opener: string; sample: string; followUp: string[]; timing: string; offer: string }
@@ -242,7 +259,7 @@ export function prospectBrief(r: Restaurant, p: Prospect): Brief | null {
   const facts = [`${p.distance_miles} mi`, b.label]
   if (b.size === 'large') facts.push('Large')
   const warnings: string[] = []
-  if (r.price_tier) { if (b.tierFit.includes(r.price_tier as 'under_20')) facts.push(`Fits ${TIER_LABEL[r.price_tier]}`); else warnings.push(`Usually spends outside ${TIER_LABEL[r.price_tier]}`) }
+  if (r.price_tier) { if ((r.catering_tiers || [r.price_tier]).some(t=>b.tierFit.includes(t as 'under_20'))) facts.push("Price fit"); else warnings.push(`Usually spends outside ${TIER_LABEL[r.price_tier]}`) }
   if (r.service_types.length && !r.service_types.some(s => b.serviceFit.includes(s))) warnings.push('Wants a service you don’t offer')
   if (a?.buys_food === 'against') warnings.push('Website evidence against')
   const near = p.distance_miles <= (r.service_types.includes('full_service') ? 20 : 10)
@@ -255,7 +272,7 @@ export function prospectBrief(r: Restaurant, p: Prospect): Brief | null {
 
 // Prospect types for filtering the territory list.
 export const GROUPS: Array<{ key: string; label: string; types: string[] }> = [
-  { key: 'offices', label: 'Corporate & offices', types: ['corporate_office', 'law_firm', 'accounting_firm', 'insurance_agency', 'real_estate_office', 'bank', 'car_dealer'] },
+  { key: 'offices', label: 'Corporate & offices', types: ['title_closing','finance','architecture','construction','software','creative','staffing','health_admin','nonprofit','government','corporate_office', 'law_firm', 'accounting_firm', 'insurance_agency', 'real_estate_office', 'bank', 'car_dealer'] },
   { key: 'healthcare', label: 'Healthcare', types: ['medical_practice', 'dental_office', 'physical_therapy'] },
   { key: 'hospitals', label: 'Hospitals', types: ['hospital'] },
   { key: 'partnerships', label: 'Partnerships', types: ['hotel', 'event_venue', 'wedding_venue', 'university'] },

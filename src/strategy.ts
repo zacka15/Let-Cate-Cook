@@ -6,7 +6,7 @@ import { BUYERS, fitScore } from './buyers'
 // with a mix of buyer types so one kind of organization doesn't fill every list.
 export type Play = { key: string; title: string; why: string; prospects: Array<Prospect & { fit: number }> }
 type Ranked = Prospect & { fit: number }
-const open = (p: Prospect) => !['won', 'not_a_fit'].includes(p.status)
+const open = (p: Prospect) => !['won','not_a_fit','opted_out','do_not_contact','blocked'].includes(p.status)
 // Community institutions: one good department leads to many orders and a preferred-vendor spot.
 const COMMUNITY = ['hospital', 'university', 'school']
 const isLarge = (p: Prospect) => BUYERS[p.buyer_type || '']?.size === 'large'
@@ -40,6 +40,7 @@ export function samplePriority(r: Restaurant, p: Ranked) {
   const size = a?.headcount
   const count = size && !/^(?:families|members|congregants|(?:guest )?rooms?|beds?)$/i.test(size.what) ? size.value : 0
   const meals = a?.buys_food === 'strong'
+  if (['title_closing','finance','architecture','construction','software','creative','staffing','health_admin','nonprofit','government'].includes(type)&&!meals&&count<25)return skip('Confirm a group of 25 or recurring catered meals before offering samples.')
   if (!isLarge(p) && type !== 'athletics' && !meals && count < 25) return skip('Ask about upcoming meals or confirm a group of at least 25 before committing food.')
   const parts: Array<[number,string]> = [[p.fit,'kitchen fit']]
   if (COMMUNITY.includes(type)) parts.push([15,'multiple departments may order'])
@@ -53,8 +54,9 @@ export function samplePriority(r: Restaurant, p: Ranked) {
 }
 
 export function buildStrategy(r: Restaurant, prospects: Prospect[], customerOf: (p: Prospect) => { restaurant: string; orders: number } | null = () => null): Play[] {
-  const existing = prospects.filter(p => open(p) && customerOf(p)).map(p => ({ ...p, fit: fitScore(r, p).score })).sort((a, b) => b.fit - a.fit)
-  const ranked = prospects.filter(p => open(p) && !customerOf(p)).map(p => ({ ...p, fit: fitScore(r, p).score })).sort((a, b) => b.fit - a.fit || a.distance_miles - b.distance_miles)
+  if (r.cate_offer==='group_dining')return []
+  const existing = prospects.filter(p => open(p) && customerOf(p)).map(p => ({ ...p, fit: fitScore(r, p).score, orders:customerOf(p)?.orders||0 })).sort((a,b)=>Number(b.orders>=2)-Number(a.orders>=2)||b.orders-a.orders||b.fit-a.fit)
+  const ranked = prospects.filter(p => open(p) && !customerOf(p) && !p.research?.assessment?.site_mismatch && !p.research?.assessment?.located_elsewhere?.length && p.research?.assessment?.buys_food!=='against').map(p => ({ ...p, fit: fitScore(r, p).score })).sort((a, b) => b.fit - a.fit || a.distance_miles - b.distance_miles)
   const dropMiles = r.service_types.includes('full_service') ? 20 : 10
   const used = new Set<string>(), families = new Set<string>()
   const candidates = pick(ranked.map(p=>({...p, priority:samplePriority(r,p)}))
@@ -66,6 +68,6 @@ export function buildStrategy(r: Restaurant, prospects: Prospect[], customerOf: 
     { key: 'samples', title: 'Sample drop candidates', why: `Places within ${dropMiles} mi where one good lunch could turn into many orders: hospitals, universities, schools, corporate offices, athletics programs, and organizations whose website shows 25+ staff or catered events. Ranked by payoff. You pick which to do; the restaurant pays for each drop.`, prospects: candidates },
     { key: 'repeat', title: 'Repeat buyers to work', why: 'Offices and practices within 20 mi with recurring meetings and staff meals. Reach them by email and a menu, not a sample.', prospects: repeat },
     { key: 'big', title: 'Other big relationships', why: 'Large organizations outside sample range, plus hotels and venues. Aim for preferred-vendor status; worth a personal visit.', prospects: big },
-    ...(existing.length ? [{ key: 'customers', title: 'Already Cate customers', why: 'These organizations already order from a Cate restaurant. No cold outreach or sample drops: offer this restaurant only through opt-in suggestions or a rotation program.', prospects: existing.slice(0, 12) }] : []),
+    ...(existing.length ? [{ key: 'customers', title: 'Already Cate customers', why: 'Prioritize repeat buyers with two or more orders for relationship review. No cold outreach or sample drops: offer this restaurant only through opt-in suggestions or a rotation program.', prospects: existing.slice(0, 12) }] : []),
   ]
 }

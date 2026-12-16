@@ -1,6 +1,8 @@
 import { configured, supabase } from './supabase'
 
 export type Restaurant = {
+  balanced_menu?: boolean
+  catering_tiers?: string[]
   id: string; org_id: string; google_place_id: string; name: string; address: string | null; phone: string | null
   website: string | null; google_maps_uri: string | null; google_price_level: string | null; google_types?: string[]
   price_tier: string | null; service_types: string[]; cate_offer: string | null; volume_band: string | null; sending_mode: string
