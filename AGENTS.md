@@ -6,9 +6,15 @@
 
 ## Start here
 
+Zack tests changes on main. Work directly on main, push finished changes to main and check the live preview unless he requests another workflow.
+
 1. Read the latest `AGENTS.md` on the branch you are working on. Check `git status -sb` and `git log -5 --oneline`. Preserve work in progress.
 2. Check which version you have below. Verify relevant code and tests before relying on a status claim. Flag discrepancies and correct the handoff.
 3. Use the current request to choose the task. If asked to continue without further direction, prioritize the public restaurant experience on main.
+
+## December 16 · main · buyer and partner channels
+
+The plan filters buyers and referral partners, supports Both and exports non-held relationships as JSON. RelationshipBoard.tsx is an isolated browser exercise with fictional starting accounts. Use only fictional records there. The separate offline workspace can import the plan. Browser records are local, unsynced and separate from Team. A referral links partner, buyer and event. Unique order IDs and cents prevent duplicate sales. No mail or database changes. Local build, strict lint and 95 tests passed. Next verify private account scoping and history before any shared persistence.
 
 ## December 16 V1
 

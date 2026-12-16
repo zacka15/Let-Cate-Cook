@@ -13,6 +13,8 @@ import {BUYERS} from '../buyers'
 import type {Restaurant} from '../store'
 import {searchTypes,buyerCounts,inVertical,VERTICALS, brief, scoreLeads, verticalFits, type Scored} from './engine'
 import './style.css'
+import {classify,account,saveFile,type Role} from './channels'
+import {Channels} from './RelationshipBoard'
 
 const errorText=(e:unknown)=>e instanceof Error && e.name!=='TimeoutError'?e.message:'The search timed out. Try again.'
 type Checks=Record<string,Awaited<ReturnType<typeof verifyEmail>>>
@@ -54,7 +56,7 @@ function ProfileForm({listing,profile:p,onChange,radius,onRun,busy,chosen,onChoo
 }
 
 // The prospect card: score and reasons from the original engine, then contacts and a draft.
-function Detail({row,restaurant,listing,facts,working,problem,checks,verify,busy,look,sample,manual,saveManual}:{row:Scored;restaurant:Restaurant;listing:Listing;facts?:Research;working:boolean;problem?:string;checks:Checks;verify:(email:string,input?:WebContact)=>void;manual?:WebContact;saveManual:(input:WebContact)=>void;busy:string;look:()=>void;sample:boolean}){
+function Detail({partnerView,row,restaurant,listing,facts,working,problem,checks,verify,busy,look,sample,manual,saveManual}:{partnerView:boolean;row:Scored;restaurant:Restaurant;listing:Listing;facts?:Research;working:boolean;problem?:string;checks:Checks;verify:(email:string,input?:WebContact)=>void;manual?:WebContact;saveManual:(input:WebContact)=>void;busy:string;look:()=>void;sample:boolean}){
  const {lead:l}=row
  const b=BUYERS[l.buyerType]
  const [copied,setCopied]=useState(''),[map,setMap]=useState(false)
@@ -63,14 +65,14 @@ function Detail({row,restaurant,listing,facts,working,problem,checks,verify,busy
  const number=facts?.phone||facts?.phones[0]
  const signal=facts?.assessment?.signals?.find(s=>s.quote && s.weight>0 && safeURL(s.source))
  const hold=row.opportunity.held||!!(facts?.assessment?.site_mismatch||facts?.assessment?.located_elsewhere?.length||facts?.assessment?.buys_food==='against')
- const roles=b?.bookers.slice(0,2)??['office manager']
+ const roles=partnerView?["events director","venue coordinator"]:b?.bookers.slice(0,2)??['office manager']
  const web=(name='')=>'https://www.google.com/search?q='+encodeURIComponent([
    facts?.domain?'site:'+facts.domain:'"'+l.name+'"',name?'"'+name+'"':'('+roles.map(x=>'"'+x+'"').join(' OR ')+')',
    name&&facts?.domain?'"@'+facts.domain+'"':l.address.split(',')[1]?.trim(),'email'
  ].filter(Boolean).join(' '))
  const input=manual??{name:'',email:'',source:''}
  const sourced=webMatch(facts,input)
- const text=draftEmail(listing,row,sample)
+ const text=partnerView?'Hi there,\n\nI’m reaching out from '+listing.name+'. When someone books an event at '+row.lead.name+', how do you help them choose a caterer? We’d love to be considered for your list. Could you point me to the person who handles approvals?\n\nI’d be happy to share our catering menu or arrange a tasting for your team.':draftEmail(listing,row,sample)
  const recipient=safeBuyer(facts)
  const [handoffStatus,setHandoffStatus]=useState('')
  async function sendToCate(copy?:string){
@@ -132,12 +134,12 @@ function Detail({row,restaurant,listing,facts,working,problem,checks,verify,busy
   </section>
   <p><b>Account potential · {row.opportunity.potential}</b> {row.opportunity.referral&&' · Partnership signal'}</p>
   <p>{row.opportunity.evidence}</p>
-  {facts&&<p className="next"><strong>Next move · </strong>{hold?'Check service compatibility, location and policies before outreach.':sample?'Confirm who orders and the next date before offering lunch.':b?.opener??card?.move}</p>}
-  <details className="dropCase"><summary>
+  {facts&&<p className="next"><strong>Next move · </strong>{hold?'Check service compatibility, location and policies before outreach.':partnerView?'Confirm who approves caterers and how the venue shares recommendations.':sample?'Confirm who orders and the next date before offering lunch.':b?.opener??card?.move}</p>}
+  {partnerView?<p className="ch-tip">Check the vendor list for cuisine gaps, event capacity and exclusivity. Ask about a tasting once the venue confirms eligibility.</p>:<details className="dropCase"><summary>
    <strong>{sample?'Sample priority':row.drop.eligible?'Eligible · outside shortlist':'Hold samples'}{row.drop.eligible?' · '+row.drop.score+'/100':''}</strong>
    </summary><p>{row.drop.reason}</p>
    {row.drop.eligible&&<small>{row.drop.points} of 139 possible points, shown on a 100-point scale. Up to 12 picks, three per type and one per organization family.</small>}
-  </details>
+  </details>}
   <div className="links"><button className="link" aria-expanded={map} onClick={()=>setMap(!map)}>{map?'Close map':'Show map'}</button>
     <a href={mapsLink(l)} target="_blank" rel="noreferrer">Google Maps ↗</a>
     {safeURL(facts?.website)&&<a href={safeURL(facts?.website)} target="_blank" rel="noreferrer">Official site ↗</a>}</div>
@@ -177,8 +179,14 @@ export function Cook(){
  const stop=useRef(false)
  const generation=useRef(0),detail=useRef<HTMLDivElement>(null)
  const scored=useMemo(()=>listing&&profile?scoreLeads(listing,profile,leads,facts,radius,excluded):null,[listing,profile,radius,leads,facts,excluded])
- const rows=scored?.rows??[]
- const samples=scored?.samples??new Set<string>()
+ const [channel,setChannel]=useState('All')
+ const [roles,setRoles]=useState<Record<string,Role>>({})
+ const [demo,setDemo]=useState(false)
+ const allRows=scored?.rows??[]
+ const roleOf=(r:Scored)=>roles[r.lead.placeId]||classify(r.lead.buyerType)
+ const rows=allRows.filter(r=>channel==='All'||roleOf(r)===channel||roleOf(r)==='Both')
+
+ const samples=new Set([...(scored?.samples??[])].filter(id=>channel!=='Partner'&&rows.some(r=>r.lead.placeId===id&&roleOf(r)!=='Partner')))
  const named=(r:Scored)=>!r.opportunity.held&&contactOptions(facts[r.lead.placeId]).people.length>0
  const direct=(r:Scored)=>!r.opportunity.held&&!!safeBuyer(facts[r.lead.placeId])
  const scoped=rows.filter(r=>inVertical(r,vertical))
@@ -187,10 +195,11 @@ export function Cook(){
  const inFilter=(r:Scored)=>!filter||(filter==='direct'?direct(r):filter==='named'?named(r):samples.has(r.lead.placeId))
  const ordered=filter==='samples'?Array.from(samples,id=>rows.find(r=>r.lead.placeId===id)!).filter(Boolean):rows
  const visible=ordered.filter(r=>inVertical(r,vertical)&&(!category||category===r.lead.buyerType)&&inFilter(r)&&r.lead.name.toLowerCase().includes(search.toLowerCase().trim()))
+ const transferable=visible.filter(r=>!r.opportunity.held)
  const pending=visible.filter(r=>!facts[r.lead.placeId]&&!waiting.includes(r.lead.placeId)).map(r=>r.lead.placeId)
  const current=visible.find(x=>x.lead.placeId===active)||visible[0]
  function openPick(row:Scored){
-   setFilter('');setCategory('');setVertical('');setSearch('');setActive(row.lead.placeId)
+   setChannel('All');setFilter('');setCategory('');setVertical('');setSearch('');setActive(row.lead.placeId)
    requestAnimationFrame(()=>detail.current?.scrollIntoView({behavior:'smooth',block:'start'}))
  }
  function go(n:number){stop.current=true;setRunning(false);setCategory('');setVertical('');generation.current++;setBusy('');setPage(n);setError('');setNotice('');setWaiting([]);window.scrollTo(0,0)}
@@ -267,7 +276,7 @@ export function Cook(){
      history.current=blocked;setExcluded(blocked)
      const {rows:ranked}=scoreLeads(listing,profile,result.organizations,facts,radius,blocked)
      if(!ranked.length)throw new Error(result.warnings?.length?'The search was incomplete. Try again.':'No prospects found in this radius. Try a wider area.')
-     setLeads(result.organizations);setSearch('');setFilter('');setActive(ranked[0].lead.placeId);go(2)
+     setChannel("All");setRoles({});setLeads(result.organizations);setSearch('');setFilter('');setActive(ranked[0].lead.placeId);go(2)
      if(result.warnings?.length)setNotice('Some searches were incomplete. The list contains confirmed results only. '+result.warnings[0])
      const next=generation.current
      const ids=ranked.slice(0,depth).map(r=>r.lead.placeId)
@@ -294,12 +303,12 @@ export function Cook(){
  return <div className={'cook step'+page}>
  <header><button className="plain" onClick={()=>{setHits([]);setQuery('');go(0)}} disabled={!!busy} aria-label="Start over"><Brand/></button>
  <nav>{['Find','Profile','Plan'].map((label,n)=><button className="plain" key={label} aria-current={page===n?'step':undefined} disabled={page<=n||!!busy} onClick={()=>go(n)}>{label}</button>)}</nav></header>
- <main>{page!==0&&<button className="link back" onClick={()=>go(page-1)} disabled={!!busy}>← {page===1?'Change restaurant':'Edit profile or radius'}</button>}
+ <main>{demo?<><button className="link" onClick={()=>setDemo(false)}>← Back to restaurant</button><Channels title="Practice only · fictional accounts" storage="cate.practice.v1" initial={{accounts:[account("hall","Orchard Hall","Partner"),account("firm","Juniper Design","Buyer"),account("inn","Elm House Hotel","Both")],refs:[],sales:[]}}/></>:<>{page!==0&&<button className="link back" onClick={()=>go(page-1)} disabled={!!busy}>← {page===1?'Change restaurant':'Edit profile or radius'}</button>}
  {error&&<div role="alert">{error}</div>}
  {notice&&<div role="status" className="warn">{notice}</div>}
  {page===0&&<div className="hero"><div className="start"><div className="eyebrow">Catering by Cate</div><h1>Find your next<br/><em>catering customer.</em></h1>
  <p>Start with your Google listing. Get a local buyer list, a reason to reach out and a first email for each prospect.</p>
- <form onSubmit={find}>
+ <button className="link" onClick={()=>setDemo(true)}>Try the buyer and partner demo →</button><form onSubmit={find}>
  <label htmlFor="restaurant">Restaurant name and city, or US phone number</label>
  <div className="searchbox"><Pin/><input id="restaurant" value={query} onChange={e=>{setQuery(e.target.value);setHits([]);setError('')}} maxLength={120} placeholder="Enter a name or phone number" required disabled={!!busy}/>
  <button className="primary" disabled={!!busy}>{busy==='Searching…'?busy:'Find my restaurant'} <span>→</span></button></div>
@@ -312,10 +321,12 @@ export function Cook(){
  <small>One Google lookup and up to one Reoon check per organization. No emails sent.</small></div>}
  {page===1&&listing&&profile&&<ProfileForm listing={listing} profile={profile} radius={radius} busy={busy} onChange={setProfile} onRun={run} chosen={chosen} onChoose={setChosen}/>}
  {page===2&&listing&&profile&&<><div className="headline"><div><div className="eyebrow">03 / Catering plan</div><h1>{listing.name}</h1>
- <p>{rows.length} organizations within {radius} miles · {profile.cuisine} {styles[profile.style].toLowerCase()} · Google Maps</p></div></div>
- <div className="links"><button className="secondary" disabled={!visible.length} onClick={()=>download(visible)}>Export CSV · {visible.length}</button>
+ <p>{allRows.length} organizations within {radius} miles · {profile.cuisine} {styles[profile.style].toLowerCase()} · Google Maps</p></div></div>
+ <div className="filters" aria-label="Acquisition channel" role="group">{['All','Buyer','Partner'].map((key,i)=><button key={key} aria-pressed={channel===key} onClick={()=>{setChannel(key);setCategory('');setSearch('');setFilter('');setVertical('');setActive('')}}>{['All organizations','Direct buyers','Referral partners'][i]} <span>{allRows.filter(r=>key==='All'||roleOf(r)===key||roleOf(r)==='Both').length}</span></button>)}</div>
+ {channel==='Partner'&&<p>Check outside catering rules, existing vendors and who recommends caterers. Confirm the approval process before offering a tasting.</p>}
+ <div className="links"><button className="secondary" disabled={!transferable.length} onClick={()=>saveFile(transferable.map(r=>({id:r.lead.placeId,name:r.lead.name,role:roleOf(r)})),'Cate-plan')}>Export relationships · {transferable.length}</button><small>Import this JSON into the local workspace. Held accounts are excluded.</small><button className="secondary" disabled={!visible.length} onClick={()=>download(visible)}>Export CSV · {visible.length}</button>
  <small>{connected?'Cate history checked':teamMode?'Known Toast buyers and prior pipeline outreach excluded · Gmail history not connected':'Preview · prior orders and outreach not checked'} {running?' · Research in progress':''}</small></div>
- {scored&&scored.picks.length>0&&<Picks items={scored.picks} open={openPick}/>}
+ {channel==="All"&&scored&&scored.picks.length>0&&<Picks items={scored.picks} open={openPick}/>}
  <div className="tools">
  <label>Buyer type<select value={category} onChange={e=>{setCategory(e.target.value);setActive('')}}><option value="">All types ({scoped.length})</option>
  {typesHere.map(([k,n])=><option key={k} value={k}>{BUYERS[k].label} ({n})</option>)}</select></label>
@@ -333,11 +344,11 @@ export function Cook(){
  <div className="results"><section className="list panel"><input aria-label="Filter prospects" type="search" placeholder="Find a business in this list" value={search} onChange={e=>setSearch(e.target.value)}/>
  <div className="scroll">{visible.map(t=><button id={'lead-'+t.lead.placeId} key={t.lead.placeId} aria-pressed={current===t} onClick={()=>{setActive(t.lead.placeId);if(window.innerWidth<820)detail.current?.scrollIntoView({behavior:'smooth'})}}>
  <div><b>{t.lead.name}</b><small><span className="buyerTag">{t.label}</span> · {t.lead.distanceMiles} mi {t.locations.length>1&&" · "+t.locations.length+" locations"} {staffLabel(t)&&" · "+staffLabel(t)}</small>
- {samples.has(t.lead.placeId)&&<i>Sample priority {t.drop.score}/100 </i>}{waiting.includes(t.lead.placeId)?<small>Reading website…</small>:direct(t)?<i className="ok">Reoon safe email</i>:named(t)?<i className="ok">Named contact</i>:null}</div><span className={'score '+(t.score>=70?'hi':t.score>=55?'mid':'lo')} title="Kitchen fit">Fit {t.score}</span></button>)}
+ {channel!=="Partner"&&roleOf(t)!=="Partner"&&samples.has(t.lead.placeId)&&<i>Sample priority {t.drop.score}/100 </i>}{waiting.includes(t.lead.placeId)?<small>Reading website…</small>:direct(t)?<i className="ok">Reoon safe email</i>:named(t)?<i className="ok">Named contact</i>:null}</div><span className={'score '+(t.score>=70?'hi':t.score>=55?'mid':'lo')} title="Kitchen fit">Fit {t.score}</span></button>)}
  {!visible.length&&<p>{filter==='direct'?'No safe published address yet. Open All to research more locations.':filter==='named'?'No named contacts found yet. Open All and read another prospect’s website.':'No matches here. Try another group or edit the radius.'}</p>}</div></section>
- <div ref={detail}>{current&&scored&&<Detail key={current.lead.placeId} row={current} restaurant={scored.restaurant} listing={listing} facts={facts[current.lead.placeId]} working={waiting.includes(current.lead.placeId)} problem={failures[current.lead.placeId]} checks={checks} manual={manuals[current.lead.placeId]} saveManual={value=>setManuals(prev=>({...prev,[current.lead.placeId]:value}))} verify={verify} busy={verifying} look={()=>{setActive(current.lead.placeId);void research(current.lead.placeId,generation.current,true)}} sample={samples.has(current.lead.placeId)}/>}</div></div>
+ <div ref={detail}>{current&&<label>Relationship for this plan<select value={roleOf(current)} onChange={e=>setRoles({...roles,[current.lead.placeId]:e.target.value as Role})}><option value="Buyer">Direct buyer</option><option value="Partner">Referral partner</option><option>Both</option></select></label>}{current&&scored&&<Detail partnerView={channel==="Partner"||roleOf(current)==="Partner"} key={current.lead.placeId+channel+roleOf(current)} row={current} restaurant={scored.restaurant} listing={listing} facts={facts[current.lead.placeId]} working={waiting.includes(current.lead.placeId)} problem={failures[current.lead.placeId]} checks={checks} manual={manuals[current.lead.placeId]} saveManual={value=>setManuals(prev=>({...prev,[current.lead.placeId]:value}))} verify={verify} busy={verifying} look={()=>{setActive(current.lead.placeId);void research(current.lead.placeId,generation.current,true)}} sample={channel!=="Partner"&&roleOf(current)!=="Partner"&&samples.has(current.lead.placeId)}/>}</div></div>
  <Handoff listing={listing} radius={radius} items={scored?.picks||[]}/></>}
- </main>
+ </>}</main>
  <footer><span>Let Cate Cook</span><span>Restaurant preview · No outreach is sent</span></footer>
  </div>
 }
