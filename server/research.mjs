@@ -1,3 +1,4 @@
+import {sharedMailbox,personalForms} from './mailbox.mjs'
 import {lookup as dnsLookup} from 'node:dns/promises'
 import {isIP} from 'node:net'
 import {PLACES_ORIGIN,PlacesError} from './google-places.mjs'
@@ -21,7 +22,7 @@ export const BOOKER_TITLES=[
  'operations manager','workplace experience','facilities manager','hr manager','human resources manager','marketing coordinator',
  'marketing manager','athletic director','school secretary','bookkeeper','principal','general manager','managing partner','owner',
 ]
-const ROLE_LOCALS=/^(info|contact|hello|office|admin|support|help|sales|marketing|events?|reception|frontdesk|front\.desk|team|careers|jobs|hr|billing|accounts|noreply|no-reply|webmaster|privacy|media|press|general|mail|inquiries|enquiries)$/i
+
 
 function privateAddress(ip){
  if(isIP(ip)===4){
@@ -92,33 +93,30 @@ export function extractContacts(pages,domain){
     const value=trim(candidate).replace(/^(Dr|Ms|Mr|Mrs)\. /,'')
     const m=value.match(NAME)
     if(!m||m[1]!==value)continue
-    if(m&&!NOT_NAMES.test(m[1])&&!ORG_WORDS.test(m[1])&&!US_STATES.test(m[1])&&!BOOKER_TITLES.some(t=>m[1].toLowerCase().includes(t))&&m[1].split(' ').length<=3){
+    if(Object.keys(personalForms(m[1])).length&&!NOT_NAMES.test(m[1])&&!ORG_WORDS.test(m[1])&&!US_STATES.test(m[1])&&!BOOKER_TITLES.some(t=>m[1].toLowerCase().includes(t))&&m[1].split(' ').length<=3){
      if(!people.some(p=>p.name===m[1]))people.push({name:m[1],title:title.replace(/\b\w/g,c=>c.toUpperCase()),source:url,line:line.slice(0,140)})
      break
     }
    }
   })
  }
- const all=[...emails.entries()].filter(([e])=>!/\.(png|jpe?g|gif|webp|svg)$/i.test(e)&&!/example\.|sentry|wixpress|godaddy/.test(e)).map(([email,source])=>({email,source,role:ROLE_LOCALS.test(email.split('@')[0]),onDomain:!!domain&&email.endsWith('@'+domain)}))
+ const all=[...emails.entries()].filter(([e])=>!/\.(png|jpe?g|gif|webp|svg)$/i.test(e)&&!/example\.|sentry|wixpress|godaddy/.test(e)).map(([email,source])=>({email,source,role:sharedMailbox(email),onDomain:!!domain&&email.endsWith('@'+domain)}))
  people.sort((a,b)=>BOOKER_TITLES.indexOf(a.title.toLowerCase())-BOOKER_TITLES.indexOf(b.title.toLowerCase()))
  return {emails:all.slice(0,20),phones:[...phones].slice(0,6),people:people.slice(0,8)}
 }
 
 // Guess the company's email format from personal addresses found on the site.
 export function emailPattern(emails,domain){
- const locals=emails.filter(e=>e.onDomain&&!e.role).map(e=>e.email.split('@')[0])
+ const locals=emails.filter(e=>e.onDomain&&!e.role&&!sharedMailbox(e.email)&&e.email.endsWith('@'+domain)).map(e=>e.email.split('@')[0])
  if(locals.some(l=>/^[a-z]+\.[a-z]+$/.test(l)))return 'first.last'
  if(locals.some(l=>/^[a-z]+_[a-z]+$/.test(l)))return 'first_last'
- if(locals.some(l=>/^[a-z][a-z]{3,}$/.test(l)&&l.length>=6))return 'flast'
- return domain?null:null
+ return null
 }
 export function candidateEmails(name,domain,pattern){
- const parts=name.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g,'').replace(/[^a-z ]/g,'').split(' ').filter(p=>p.length>1)
- if(parts.length<2||!domain)return []
- const [first,last]=[parts[0],parts[parts.length-1]]
- const forms={'first.last':`${first}.${last}`,first_last:`${first}_${last}`,flast:`${first[0]}${last}`,first:first}
- const order=pattern?[pattern,...Object.keys(forms).filter(k=>k!==pattern)]:['first.last','flast','first']
- return [...new Set(order.map(k=>`${forms[k]}@${domain}`))].slice(0,3)
+ // Never manufacture a list of conventions from a name alone.
+ const local=personalForms(name)[pattern]
+ if(!domain||typeof local!=='string'||sharedMailbox(local))return []
+ return [local+'@'+domain]
 }
 
 export async function researchProspect({placeId},{apiKey,fetch=globalThis.fetch,lookup=dnsLookup,reserve}){
@@ -146,38 +144,47 @@ export async function researchProspect({placeId},{apiKey,fetch=globalThis.fetch,
   const evidence=links.filter(l=>!peopleLinks.includes(l)&&!OTHERS_PAGE.test(l.href.pathname)&&(EVIDENCE_HINT.test(l.href.pathname)||EVIDENCE_HINT.test(l.text)))
   // Up to 4 people pages and 2 evidence pages (6 pages after the homepage).
   const dedupe=list=>[...new Map(list.map(l=>[l.href.origin+l.href.pathname.replace(/\/+$/,''),l.href.origin+l.href.pathname])).values()]
-  const peoplePages=dedupe(peopleLinks).slice(0,4)
+  const staffLink=l=>Number(/\b(team|staff|leadership|directory|people|management|administration)\b/i.test(l.href.pathname+' '+l.text))
+  const peoplePages=dedupe(peopleLinks.sort((a,b)=>staffLink(b)-staffLink(a))).slice(0,4)
   const unique=[...peoplePages,...dedupe(evidence).filter(u=>!peoplePages.includes(u)).slice(0,2)]
   const more=await Promise.all(unique.map(u=>fetchPage(u,{fetch,lookup}).catch(()=>null)))
   pages.push(...more.filter(Boolean))
  }
  const found=extractContacts(pages,domain)
  if(phone&&!found.phones.includes(phone))found.phones.unshift(phone)
- const pattern=emailPattern(found.emails,domain)
  // Never assign one person's published address to somebody sharing a
  // first name or initial. Mailbox verification cannot establish ownership.
  const published=new Set(found.emails.map(e=>e.email))
  const matches=found.people.map(person=>{
-  const parts=person.name.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^a-z ]/g,'').split(' ').filter(Boolean)
-  if(parts.length<2)return []
-  const first=parts[0],last=parts.at(-1)
-  const locals=new Set([first+'.'+last,first+'_'+last,first+last,first[0]+last])
+  const locals=new Set(Object.values(personalForms(person.name)))
   return found.emails.filter(e=>e.onDomain&&!e.role&&locals.has(e.email.split('@')[0]))
  })
+ // Infer a format only from another named person with an unambiguous published match.
+ const formats=new Set()
+ matches.forEach((items,i)=>{
+  for(const item of items){
+   if(matches.filter(group=>group.includes(item)).length!==1)continue
+   for(const [form,local] of Object.entries(personalForms(found.people[i].name))){
+    if(item.email===local+'@'+domain)formats.add(form)
+   }
+  }
+ })
+ const pattern=formats.size===1?[...formats][0]:null
  const candidates=found.people.map(p=>candidateEmails(p.name,domain,pattern))
  const people=found.people.map((p,i)=>{
   const listed=matches[i].find(e=>matches.filter(row=>row.includes(e)).length===1)
-  const guesses=listed?[]:candidates[i].filter(email=>!published.has(email)&&!ROLE_LOCALS.test(email.split("@")[0])&&candidates.filter(list=>list.includes(email)).length===1)
+  const guesses=listed?[]:candidates[i].filter(email=>!published.has(email)&&!sharedMailbox(email)&&candidates.filter(list=>list.includes(email)).length===1)
   return {...p,email:listed?.email||null,guesses}
  })
- return {website:home?.url||website,phone,domain,pages:pages.map(p=>p.url),emails:found.emails,phones:found.phones,people,pattern,
+ return {website:home?.url||website,phone,domain,pages:pages.map(p=>p.url),emails:found.emails.filter(e=>people.some(p=>p.email===e.email)),phones:found.phones,people,pattern,
   assessment:assessOrganization({pages,people,website,name:details.displayName?.text||'',address:typeof details.formattedAddress==='string'?details.formattedAddress:''}),
-  note:home?(people.length?'':'No named office manager or events contact on the site. Use the general email or call and ask who books food for meetings.'):'The website could not be read automatically.'}
+  note:home?(people.length?'':'No named office manager or events contact on the site. Call and ask who books food for meetings.'):'The website could not be read automatically.'}
 }
 
 // Reoon power-mode check for one address. Waits up to 9 seconds (function limit is 10).
 export async function verifyEmail(email,{reoonKey,fetch=globalThis.fetch,reserve}){
  if(typeof email!=='string'||email.length>254||!/^[^\s@]+@[^\s@]+\.[a-z]{2,}$/i.test(email))throw new PlacesError('invalid','Not an email address.')
+ if(sharedMailbox(email))throw new PlacesError('invalid','A named individual’s email is required. Shared mailboxes cannot be verified.')
  if(!reoonKey)throw new PlacesError('unavailable','Email verification is not set up yet (REOON_API_KEY).')
  if(!(await reserve('reoon')))throw new PlacesError('cap_reached','This month’s email verification limit is used up.')
  let r

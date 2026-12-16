@@ -1,3 +1,4 @@
+import {contactOptions, canCheck} from './cook/plan'
 import { Fragment, useCallback, useEffect, useState, type FormEvent, type ReactNode } from 'react'
 import type { Session } from '@supabase/supabase-js'
 import { configured, supabase } from './supabase'
@@ -295,7 +296,7 @@ function Contacts({ prospect: p, askFor, onChanged, refreshUsage }: { refreshUsa
     catch (e) { setError(e instanceof Error ? e.message : 'Research failed') } finally { setBusy(''); refreshUsage() }
   }
   async function verify(email: string) {
-    if (!r) return
+    if (!r || !canCheck(r,email)) return
     setBusy(email); setError('')
     try {
       const v = await verifyEmail(email)
@@ -317,16 +318,15 @@ function Contacts({ prospect: p, askFor, onChanged, refreshUsage }: { refreshUsa
   if (!r) return <p className="brief-who"><strong>Contact:</strong> ask for the {askFor.join(' or ')}.{' '}
     <button className="chip small" disabled={!!busy || sample} onClick={find}>{busy === 'find' ? 'Reading their website…' : 'Find contacts'}</button>
     {error && <span className="error" role="alert"> {error}</span>}</p>
-  const top = r.people[0], email = top?.email || top?.guesses[0] || r.emails.find(e => e.onDomain && !e.role)?.email || r.emails[0]?.email
-  const others = r.people.slice(1), moreEmails = r.emails.filter(e => e.email !== email && (e.onDomain || r.emails.length < 4)).slice(0, 5)
+  const [top,...others] = contactOptions(r).people
+  const email = top?.options[0]?.email
   return <div className="brief-who">
     {temporary && <p role="status" className="notice">Team saving is unavailable. These results last only while this contact panel is open.</p>}
     <p><strong>Contact:</strong> {top ? <>{top.name}, {top.title}</> : <>ask for the {askFor.join(' or ')}</>}
-      {email && <> · {email}{top && !top.email && email === top.guesses[0] ? ' (guessed)' : ''} {badge(email)}</>}
+      {email && <> · {email}{top?.options[0]?.kind === 'Guessed' ? ' (inferred, unconfirmed)' : ''} {badge(email)}</>}
       {!email && r.phones[0] && <> · {r.phones[0]}</>}</p>
-    {(others.length > 0 || moreEmails.length > 0 || r.phones.length > 0) && <details className="more"><summary>{others.length + moreEmails.length ? `${others.length + moreEmails.length} more contact${others.length + moreEmails.length === 1 ? '' : 's'}` : 'Phone numbers'}</summary>
-      <ul>{others.map(o => <li key={o.name}>{o.name}, {o.title}{o.email ? <> · {o.email} {badge(o.email)}</> : o.guesses[0] ? <> · {o.guesses[0]} (guessed) {badge(o.guesses[0])}</> : null}</li>)}
-        {moreEmails.map(e => <li key={e.email}>{e.email}{e.role ? ' (shared inbox)' : ''} {badge(e.email)}</li>)}
+    {(others.length > 0 || r.phones.length > 0) && <details className="more"><summary>{others.length ? `${others.length} more contact${others.length === 1 ? '' : 's'}` : 'Phone numbers'}</summary>
+      <ul>{others.map(o => <li key={o.name}>{o.name}, {o.title}{o.options.map(e=><span key={e.email}> · {e.email}{e.kind==='Guessed'?' (inferred, unconfirmed)':''} {badge(e.email)}</span>)}</li>)}
         {r.phones.length > 0 && <li>{r.phones.slice(0, 3).join(' · ')}</li>}</ul></details>}
     <p className="hint">{r.website && <><a href={r.website} target="_blank" rel="noreferrer">{r.domain || 'website'}</a> · </>}checked {r.checked_at ? new Date(r.checked_at).toLocaleDateString() : ''}{!sample && <> · <button className="link" disabled={!!busy} onClick={find}>{busy === 'find' ? 'Reading…' : 'check again'}</button></>}</p>
     {error && <p className="error" role="alert">{error}</p>}

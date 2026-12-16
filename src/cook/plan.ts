@@ -1,3 +1,4 @@
+import {sharedMailbox, personalForms} from '../../server/mailbox.mjs'
 import type {PlaceRestaurant, TerritoryOrganization} from '../places'
 import type {Research} from '../store'
 
@@ -53,7 +54,7 @@ export function contacts(r?:Research) {
     const email=item.email.trim().toLowerCase()
     const domain=email.split('@')[1]
     const source=safeURL(item.source)
-    if(!source||!item.onDomain||!/^[^\s@]+@[^\s@]+\.[a-z]{2,}$/i.test(email))continue
+    if(!source||item.role||sharedMailbox(email)||!item.onDomain||!/^[^\s@]+@[^\s@]+\.[a-z]{2,}$/i.test(email))continue
     const host=new URL(source).hostname.replace(/^www\./,'')
     if(!domain||!r.domain||!(host===r.domain||host.endsWith('.'+r.domain))||!(domain===r.domain||domain.endsWith('.'+r.domain))) continue
     unique.set(email,{...item,email,source})
@@ -62,11 +63,10 @@ export function contacts(r?:Research) {
 }
 
 
-export type ContactOption = {email:string; source:string; kind:'Published'|'Guessed'|'Shared inbox'|'Published · owner unknown'}
+export type ContactOption = {email:string; source:string; kind:'Published'|'Guessed'}
 export function contactOptions(r?:Research) {
   const people: {name:string; title:string; source:string; options:ContactOption[]}[]=[]
-  const fallback:ContactOption[]=[]
-  if(!r?.domain||r.assessment?.site_mismatch||r.assessment?.located_elsewhere?.length||r.assessment?.buys_food==='against') return {people,fallback}
+  if(!r?.domain||r.assessment?.site_mismatch||r.assessment?.located_elsewhere?.length||r.assessment?.buys_food==='against') return {people}
   const listed=contacts(r)
   const onSite=(url:string)=>{
     const link=safeURL(url)
@@ -84,24 +84,35 @@ export function contactOptions(r?:Research) {
       owners.set(email,indices)
     }
   })
+  // Re-validate old results. A vendor guess or a cached pattern alone is insufficient.
+  const formats=new Set<string>()
+  for(const p of r.people){
+    if(!onSite(p.source)||!p.email||!listed.some(e=>e.email===p.email)||owners.get(p.email)?.size!==1)continue
+    for(const [format,local] of Object.entries(personalForms(p.name))){
+      if(p.email===local+'@'+r.domain)formats.add(format)
+    }
+  }
+  const pattern=formats.size===1?[...formats][0]:null
   for(const person of r.people){
+    const forms=personalForms(person.name)
+    if(!Object.keys(forms).length)continue
     if(!person.name?.trim()||!person.title?.trim()||!onSite(person.source))continue
     const options:ContactOption[]=[]
-    const found=listed.find(e=>!e.role&&e.email===person.email?.toLowerCase()&&owners.get(e.email)?.size===1)
+    const found=listed.find(e=>Object.values(forms).includes(e.email.split('@')[0])&&e.email===person.email?.toLowerCase()&&owners.get(e.email)?.size===1)
     if(found) options.push({email:found.email,source:found.source,kind:'Published'})
     else for(const candidate of person.guesses||[]){
       const email=candidate.toLowerCase().trim()
+      if(!pattern||email!==forms[pattern]+'@'+r.domain||sharedMailbox(email))continue
       if(!/^[a-z0-9._-]+@[a-z0-9.-]+\.[a-z]{2,}$/i.test(email)||email.split('@')[1]!==r.domain||
         owners.get(email)?.size!==1||listed.some(e=>e.email===email)||options.some(e=>e.email===email))continue
       options.push({email,source:person.source,kind:'Guessed'})
     }
     people.push({name:person.name,title:person.title,source:person.source,options})
   }
-  if(!people.length)for(const e of listed)fallback.push({email:e.email,source:e.source,kind:e.role?'Shared inbox':'Published · owner unknown'})
-  return {people,fallback}
+  return {people}
 }
 
 export function canCheck(r:Research|undefined,address:string){
-  const {people,fallback}=contactOptions(r)
-  return [...fallback,...people.flatMap(p=>p.options)].some(x=>x.email===address)
+  const {people}=contactOptions(r)
+  return people.flatMap(p=>p.options).some(x=>x.email===address)
 }

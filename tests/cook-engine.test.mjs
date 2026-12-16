@@ -46,12 +46,13 @@ test('screen 3 scores each prospect with reasons and names its buyer type', () =
 const source='https://firm.test/team'
 const staff=(name,guesses=[])=>({name,title:'Office Manager',source,guesses,email:null})
 const research={domain:'firm.test',website:source,pages:[source],phones:[],people:[],emails:[{email:'info@firm.test',source,onDomain:true,role:true}]}
-test('only unique, on-site named guesses can be checked and shared inboxes are fallback only',()=>{
- const a={...research,people:[staff('Ana Park',['ana@firm.test','ana.park@firm.test','ana@unrelated.test']),staff('Ana Smith',['ana@firm.test'])]}
+test('only unique, on-site named guesses can be checked when another published staff address supports the pattern',()=>{
+ const a={...research,emails:[...research.emails,{email:'jane.doe@firm.test',source,onDomain:true,role:false}],people:[staff('Ana Park',['ana@firm.test','ana.park@firm.test','ana@unrelated.test']),staff('Ana Smith',['ana@firm.test']),{...staff('Jane Doe'),email:'jane.doe@firm.test'}]}
  assert.deepEqual(contactOptions(a).people[0].options.map(x=>x.kind),['Guessed'])
  assert.ok(canCheck(a,'ana.park@firm.test'))
  for(const email of ['ana@firm.test','info@firm.test','ana@unrelated.test'])assert.ok(!canCheck(a,email))
- assert.equal(contactOptions(research).fallback[0].kind,'Shared inbox')
+ assert.ok(!canCheck(research,'info@firm.test'))
+ assert.ok(!canCheck({...a,people:a.people.slice(0,2)},'ana.park@firm.test'))
  for(const assessment of [{site_mismatch:true},{located_elsewhere:['elsewhere']},{buys_food:'against'}])assert.ok(!canCheck({...a,assessment},'ana.park@firm.test'))
 })
 test('published individual address keeps its own source and untrusted staff pages are excluded',()=>{
@@ -79,4 +80,14 @@ test('same-priority sample candidates prefer the person with a named organizer',
  const a={...research,assessment:{buys_food:'unknown',signals:[],booker:staff('Ana Park')}}
  const res=scoreLeads(listing,p,[lead('a','hospital',2),lead('b','hospital',2)],{b:a},10)
  assert.deepEqual([...res.samples],['b','a'])
+})
+
+test('no shared, unattached, stale or academic fallback on either screen',()=>{
+ for(const local of ['hello','info','business','business.administration','badministration','team','sales','front.desk','private.events','a.person']){
+  const email=local+'@firm.test'
+  const r={...research,emails:[{email,source,onDomain:true,role:false}]}
+  assert.ok(!canCheck(r,email))
+  assert.ok(!canCheck({...r,people:[{...staff('Ana Park',[email]),email}]},email))
+  assert.equal(contactOptions({...r,people:[staff('Business Administration',[email])]}).people.length,0)
+ }
 })

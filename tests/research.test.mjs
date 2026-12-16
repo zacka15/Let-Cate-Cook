@@ -38,7 +38,7 @@ test('finds the booker, emails and phones on the page',()=>{
 test('guesses the email format from addresses on the site',()=>{
  assert.equal(emailPattern([{email:'jane.doe@x.com',onDomain:true,role:false}],'x.com'),'first.last')
  assert.equal(emailPattern([{email:'info@x.com',onDomain:true,role:true}],'x.com'),null)
- assert.deepEqual(candidateEmails('José Álvarez','x.com','first.last'),['jose.alvarez@x.com','jose_alvarez@x.com','jalvarez@x.com'])
+ assert.deepEqual(candidateEmails('José Álvarez','x.com','first.last'),['jose.alvarez@x.com'])
  assert.deepEqual(candidateEmails('Cher','x.com',null),[])
 })
 
@@ -114,7 +114,7 @@ test('ambiguous first names and initials never generate a shared guess',async()=
  const {people}=await researchProspect({placeId:'ChIJfictional0088'},{apiKey:'k',fetch,lookup:publicDns,reserve:async()=>true})
  assert.equal(people.length,3)
  const guesses=people.flatMap(p=>p.guesses)
- assert.ok(guesses.includes('ana.park@firm.test'))
+ assert.deepEqual(guesses,[], 'without evidence no speculative addresses are suggested')
  assert.ok(!guesses.includes('ana@firm.test')&&!guesses.includes('apark@firm.test'))
 })
 
@@ -122,4 +122,19 @@ test('degrees and ownership prose cannot generate a named lead or borrow the nex
  const html='<p>Business Administration</p><p>Owner</p><p>Information Technology</p><p>Ownership</p><p>West Hall</p><p>Every owner should apply</p><p>Business Administration, Owner</p><p>Jane Doe</p><p>Office Manager</p><p>Director of Events: Linda Park</p>'
  const found=extractContacts([{url:'https://campus.test/',html}],'campus.test')
  assert.deepEqual(found.people.map(p=>[p.name,p.title]),[['Jane Doe','Office Manager'],['Linda Park','Director Of Events']])
+})
+
+test('shared mailboxes cannot spend Reoon credits, even through direct requests',async()=>{
+ for(const local of ['INFO','hello','business','Business.Administration','office','sales+east','front.desk','team','events','noreply']){
+  let used=false
+  await assert.rejects(verifyEmail(local+'@firm.test',{reoonKey:'test',reserve:async()=>{used=true;return true},fetch:async()=>{used=true}}),/Shared mailboxes/)
+  assert.equal(used,false)
+ }
+})
+test('only a matched published address can support one inferred format',async()=>{
+ const html='<p>Ana Park, Office Manager</p><p>Jane Doe, Managing Partner</p><p>hello@firm.test jane.doe@firm.test nobody.else@firm.test</p>'
+ const fetch=async url=>String(url).startsWith('https://places.googleapis.com')?Response.json({websiteUri:'https://firm.test/'}):new Response(html,{headers:{'content-type':'text/html'}})
+ const r=await researchProspect({placeId:'ChIJfictional0088'},{apiKey:'k',fetch,lookup:publicDns,reserve:async()=>true})
+ assert.deepEqual(r.emails.map(e=>e.email),['jane.doe@firm.test'])
+ assert.deepEqual(r.people.find(x=>x.name==='Ana Park').guesses,['ana.park@firm.test'])
 })
