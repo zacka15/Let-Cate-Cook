@@ -42,6 +42,19 @@ export function organizations(listing:Listing,leads:Lead[],facts:Record<string,R
   const names=campuses.get(key)??new Set<string>()
   names.add(name);campuses.set(key,names)
  }
+ // An abbreviated state in the campus name can produce two expansions
+ // of the same initials. Resolve only when all other words match and the
+ // abbreviation is a subsequence of the expanded word.
+ const campusNames=new Map<string,string>()
+ for(const [initials,names] of campuses){
+   const [longest,...rest]=[...names].sort((a,b)=>b.length-a.length)
+   const expanded=longest.split(' ')
+   if(rest.every(name=>{
+     const words=name.split(' ')
+     return words.length===expanded.length&&words.every((word,i)=>word===expanded[i]||
+       (word.length===2&&expanded[i].startsWith(word[0])&&expanded[i].endsWith(word[1])))
+   }))campusNames.set(initials,longest)
+ }
  const groups=new Map<string,Lead[]>()
  for(const l of valid){
   let key=root(l)
@@ -59,8 +72,8 @@ export function organizations(listing:Listing,leads:Lead[],facts:Record<string,R
    if(brand&&!/^(general|regional|county|memorial|community|children|childrens|specialty|veterinary|health|animal|state|medical|rehabilitation|surgical|teaching|university)$/.test(brand))key='hospital '+brand+' '+city
   }else if(l.buyerType==='university'||l.buyerType==='school'||l.buyerType==='athletics'){
    const initials=l.name.match(/(?:^|@\s*)([A-Z]{3,6})\b/)?.[1]?.toLowerCase()
-   const names=initials&&campuses.get(initials)
-   if(names&&names.size===1)key=[...names][0]
+   const resolved=campusNames.get(initials||acronym(root(l)))
+   if(resolved&&(initials||campuses.get(acronym(root(l)))?.has(root(l))))key=resolved
   }
   if(!key||/^(bank|university|college|hospital|clinic|community bank)$/.test(key))key=l.placeId
   const group=groups.get(key)??[]

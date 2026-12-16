@@ -205,3 +205,15 @@ test('structured staff records still require a named person and role',async()=>{
  assert.deepEqual(r.people.map(p=>p.name),['Ana Park'])
  assert.equal(r.emails[0].email,'ana.park@firm.test')
 })
+
+test('an abbreviated state on an outlying farm does not break a campus acronym',()=>{
+ const names=['Western Example University','Western Ee University Farm','WEU Alumni','Center @ WEU AREC','WEU Agriculture Center']
+ const results=scoreLeads(listing,inferProfile(listing),names.map((name,i)=>({...lead('u'+i,'university',2),name})),{},10)
+ assert.equal(results.rows.length,1)
+ assert.equal(results.rows[0].locations.length,5)
+})
+test('unrelated universities with the same initials stay separate',()=>{
+ const names=['Western Example University','West Elm University','WEU Office']
+ const results=scoreLeads(listing,inferProfile(listing),names.map((name,i)=>({...lead('u'+i,'university',2),name})),{},10)
+ assert.equal(results.rows.length,3)
+})
