@@ -14,16 +14,122 @@ It decides who to sell to and why. **Cate does the rest:** sending emails, booki
 
 ## The eight steps
 
-| # | Step | What "done" looks like |
-|---|---|---|
-| 1 | **Diagnose the restaurant** | From a phone number: cuisine, style, price per person, what it can cater, delivery radius, how many sample drops a week it can handle, and its past customers from Toast |
-| 2 | **Build the strategy** | Which buyer types fit this kitchen, what to offer each one, which accounts to go after first, and whether to win back old customers or find new ones |
-| 3 | **Find prospects** | Every likely buyer within the radius, sorted by specific type, scored for this kitchen, on a real map |
-| 4 | **Find the contact** | A named person who books food, their title, a verified email and a direct phone number |
-| 5 | **Write the outreach** | A drafted email for each buyer type and occasion, approved in batches, sent from a real mailbox, with follow-ups and opt-outs |
-| 6 | **Turn replies into leads** | Replies, calls, tastings and quotes tracked to a paid order |
-| 7 | **Coordinate with the restaurant** | Sample drops and orders reach the kitchen through Cate, with no surprises for the chef |
-| 8 | **Learn and adjust** | Results feed back into scoring and strategy for every restaurant |
+Each step uses specific data, makes specific decisions, and produces a number we track. Step 8 uses those numbers to adjust steps 1–7.
+
+### 1. Diagnose the restaurant
+- **Data:**
+  - Google listing (category, price level, hours, location)
+  - the restaurant's website, menu and catering page
+  - Toast order history: buyers, order sizes, frequency, lead times, distance delivered
+  - the owner's answers on capacity
+- **Decides:**
+  - kitchen type: drop-off lunch, buffet, full-service events or group dining
+  - realistic price per person and minimum order
+  - delivery radius, based on how far past orders went, not a guess
+  - how many sample drops a week the kitchen can handle
+- **Output:** a kitchen profile the owner confirms in one tap.
+- **Measure:** how often the owner corrects the profile. Fewer corrections means a better diagnosis.
+
+### 2. Build the strategy
+- **Data:**
+  - the kitchen profile
+  - this restaurant's past buyers: who reorders, who went quiet, who spent big once
+  - results from Cate restaurants of the same type
+  - the season
+- **Decides:**
+  - how to split effort between keeping current buyers (reorders and win-backs) and winning new ones
+  - which buyer types to target, and what to offer each: occasion, format, price
+  - how much sample drop budget to spend and where
+- **Output:** a plan with a target number of orders and revenue for the first 30, 60 and 90 days.
+- **Measure:** plan targets vs. actual results.
+
+### 3. Find prospects
+- **Data:**
+  - Google search for each buyer type within the radius
+  - each prospect's website: meals, events, staff size, number of locations, outside-food rules
+  - lookalikes of this restaurant's best repeat buyers
+- **Decides:**
+  - kitchen fit (can we serve them?)
+  - account value (how much could they spend a year?)
+  - sample drop case (is free food the right way in?)
+
+  Each of these is its own score, with its reasons.
+- **Output:** a ranked territory on a map, filtered by specific buyer type.
+- **Measure:** what share of the top-ranked prospects go on to order, compared with the rest.
+
+### 4. Find the contact
+- **Data:**
+  - the prospect's website and staff bios
+  - web search (LinkedIn, news, directories)
+  - the company's email pattern
+  - Reoon results
+- **Decides:** who books food there (by title), which email is real, and whether to email, call or do a drop-in.
+- **Output:** a named person, their title, a verified email or "can't confirm," and a direct phone number, each labeled with where it came from.
+- **Measure:**
+  - how often a named person turns up, by buyer type
+  - how often their email verifies
+  - how many emails bounce
+  - Reoon cost per usable contact
+
+### 5. Write the outreach
+- **Data:** buyer type, the contact's title, likely occasion, season, kitchen profile, and which templates have worked before.
+- **Decides:**
+  - which template and offer to use
+  - which mailbox sends it (the restaurant's or Cate's)
+  - when to send, and the follow-up spacing
+  - daily send limits
+- **Output:** batches you approve, sent through Cate's send queue, with follow-ups and opt-outs handled.
+- **Measure:** reply rate, positive reply rate, opt-out rate and bounce rate, for each template, buyer type and sender.
+
+### 6. Turn replies into leads
+- **Data:** replies, call notes, tasting feedback and quotes.
+- **Decides:**
+  - who gets a sample drop
+  - who gets a quote now
+  - who gets "check back next season"
+  - when a person needs to step in
+- **Output:** every prospect has a status: contacted, replied, tasting, quote, won, lost (with a reason) or later.
+- **Measure:**
+  - conversion at each stage
+  - days from first contact to first order
+  - sample drop → paid order within 30, 60 and 90 days
+  - revenue per sample drop dollar
+
+### 7. Coordinate with the restaurant
+- **Data:** kitchen capacity and schedule, confirmed sample drops and orders, and the kitchen's feedback after each order.
+- **Decides:**
+  - when sample drops can be booked without overloading the kitchen
+  - what to tell the chef and when
+  - which orders need special handling
+- **Output:** sample drops and orders appear in Cate's kitchen views automatically, with no surprises for the chef.
+- **Measure:**
+  - missed or late notices to the kitchen
+  - fulfillment problems
+  - share of the kitchen's capacity used
+  - the owner's satisfaction
+
+### 8. Learn and adjust (the data loop)
+
+Every result gets recorded against the prospect, buyer type, template, offer, sender, distance, season and restaurant type. Every month, those results change the system.
+
+| What we track | What it changes |
+|---|---|
+| Order rate by buyer type, for each restaurant type | The buyer-type points in the fit score. Types that order move up; types that don't move down. Start from the current weights and only move them once there's enough data, so a few results can't swing it. |
+| Whether the top-ranked prospects actually order more | Whether the ranking works at all. Today it's a coin flip (49.9% on the GReKo test), and repeat-order history scored 76%. The score has to beat that before we trust it. |
+| Sample drop → order rate, and revenue per sample dollar, by buyer type, size and distance | The sample drop picks and budget. Spend more where drops pay back, stop where they don't. Salento's first drops converted about 20%. |
+| Drops vs. no drops for similar prospects | How many orders the drop actually *caused*, not just who would have ordered anyway. Hold back a small, similar group each month for comparison. |
+| Reply rate and positive reply rate by template, subject line and send time | Which templates stay. Test two subject lines at once and keep the winner. Retire templates that keep underperforming. |
+| Contact found rate and email verify rate, by buyer type | Where to spend search and Reoon credits, and when to call instead of email. |
+| Distance of real orders vs. the radius we searched | The search radius for each restaurant type. |
+| Booking lead times and seasonal timing from Toast history | When each buyer type gets contacted (for example, holiday parties pitched in October). |
+| 90-day reorder rate and spend per new customer | What a customer is worth. That sets how much we can spend to win one (credits, samples, time). |
+| Cost per won customer, per restaurant | Whether each territory is profitable, and where a person's time should go. |
+| Wins in one restaurant that came from a buyer already ordering from another Cate restaurant | How strong the network effect is. It should grow with every restaurant added. |
+
+**Rules for the loop**
+- Change one thing at a time where possible, so we know what moved the numbers.
+- Write down every scoring or template change with its date and the data behind it.
+- Report the numbers monthly per restaurant and across all of them.
 
 ## Where we are today
 
@@ -38,7 +144,7 @@ It decides who to sell to and why. **Cate does the rest:** sending emails, booki
 | 5 | Outreach | 🔴 Draft only | One suggested email per prospect that you copy and paste. | Templates per buyer type, batch approval, sending, follow-up sequences, opt-outs, daily send limits. **Cate already has Gmail sending and a send queue, so connect to them instead of rebuilding.** |
 | 6 | Convert | 🔴 Missing | | Prospect statuses (contacted, replied, sample, quote, won, lost), reply tracking, call notes. Nothing is saved yet: close the tab and the work is gone. |
 | 7 | Coordinate | 🔴 Missing here | Cate has $0 sample drop orders and the kitchen workflow. "Have Cate run this" drafts an onboarding summary for the owner. | Booking a sample drop from here into Cate. The kitchen-visibility fix so the chef sees drops (spec already sent). |
-| 8 | Learn | 🔴 Missing | | Recording outcomes and feeding them back into scoring. The sample drop conversions Cate misses because the tasting and the order sit on different customer profiles (spec still needed). |
+| 8 | Learn | 🔴 Missing | One manual check exists: the GReKo test of whether the score predicts reorders. | Recording outcomes (needs saved statuses from step 6), a monthly metrics report, comparison groups for sample drops, and a log of scoring changes. Fix the sample drop conversions Cate misses because the tasting and the order sit on different customer profiles (spec still needed). |
 
 ## What it takes to cover all eight steps
 
@@ -57,7 +163,7 @@ It decides who to sell to and why. **Cate does the rest:** sending emails, booki
 ### Later (scaling across restaurants)
 9. **Toast import on day one.** Win back quiet repeat buyers, flag accounts due to reorder, find lookalikes of the best customers. GReKo customers with 2+ orders were about 11× more likely to order again.
 10. **One record per organization across all restaurants.** One owner and one conversation, so nobody gets emailed by five kitchens. Introductions between Cate restaurants stay internal: one restaurant never sees another's customers.
-11. **Learning.** Outcomes adjust the scoring, the sample drop picks and the timing for each restaurant type.
+11. **The data loop (step 8).** A monthly metrics report, then score weights learned from results, sample drop comparison groups, template tests and a change log.
 12. **AI follow-ups.** An AI writes and answers routine replies, with a person approving.
 13. **Cost per restaurant.** Google, Reoon, search and sample costs for each restaurant, against the revenue it brings in.
 
