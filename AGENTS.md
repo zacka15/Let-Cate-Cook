@@ -2,6 +2,8 @@
 
 **Last reviewed December 15, 2026.** Start here when joining the project. Update this file in the same change as any meaningful change to behavior, decisions, validation or priorities. Keep it short enough to read in one pass.
 
+**Goal and status:** read `docs/ROADMAP.md` first (the eight steps, where each stands, and what comes next).
+
 ## Start here
 
 1. Read the latest `AGENTS.md` on the branch you are working on. Check `git status -sb` and `git log -5 --oneline`. Preserve work in progress.
