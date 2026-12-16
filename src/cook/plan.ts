@@ -45,9 +45,9 @@ export function inferProfile(p:Listing):Profile {
   return {cuisine,budget,style,balanced,portable:style!=='full',events:style==='full'||(style==='casual'&&/italian|trattoria|ristorante|banquet/i.test(cuisine+' '+name))}
 }
 
-// The prior lunch pilot supports testing office repeat occasions first.
+// Published addresses must match both the website and the organization domain.
 export function contacts(r?:Research) {
-  if (!r || r.assessment?.site_mismatch || r.assessment?.located_elsewhere?.length) return []
+  if (!r || r.assessment?.buys_food==='against' || r.assessment?.site_mismatch || r.assessment?.located_elsewhere?.length) return []
   const unique=new Map<string,Research['emails'][number]>()
   for(const item of r.emails) {
     const email=item.email.trim().toLowerCase()
@@ -61,3 +61,47 @@ export function contacts(r?:Research) {
   return [...unique.values()].sort((a,b)=>Number(!!r.people.find(p=>p.email===b.email))-Number(!!r.people.find(p=>p.email===a.email)))
 }
 
+
+export type ContactOption = {email:string; source:string; kind:'Published'|'Guessed'|'Shared inbox'|'Published · owner unknown'}
+export function contactOptions(r?:Research) {
+  const people: {name:string; title:string; source:string; options:ContactOption[]}[]=[]
+  const fallback:ContactOption[]=[]
+  if(!r?.domain||r.assessment?.site_mismatch||r.assessment?.located_elsewhere?.length||r.assessment?.buys_food==='against') return {people,fallback}
+  const listed=contacts(r)
+  const onSite=(url:string)=>{
+    const link=safeURL(url)
+    if(!link)return false
+    const host=new URL(link).hostname
+    return host===r.domain||host.endsWith('.'+r.domain)
+  }
+  const owners=new Map<string,Set<number>>()
+  r.people.forEach((p,i)=>{
+    for(const value of [p.email,...(p.guesses||[])]){
+      if(!value)continue
+      const email=value.trim().toLowerCase()
+      const indices=owners.get(email)||new Set<number>()
+      indices.add(i)
+      owners.set(email,indices)
+    }
+  })
+  for(const person of r.people){
+    if(!person.name?.trim()||!person.title?.trim()||!onSite(person.source))continue
+    const options:ContactOption[]=[]
+    const found=listed.find(e=>!e.role&&e.email===person.email?.toLowerCase()&&owners.get(e.email)?.size===1)
+    if(found) options.push({email:found.email,source:found.source,kind:'Published'})
+    else for(const candidate of person.guesses||[]){
+      const email=candidate.toLowerCase().trim()
+      if(!/^[a-z0-9._-]+@[a-z0-9.-]+\.[a-z]{2,}$/i.test(email)||email.split('@')[1]!==r.domain||
+        owners.get(email)?.size!==1||listed.some(e=>e.email===email)||options.some(e=>e.email===email))continue
+      options.push({email,source:person.source,kind:'Guessed'})
+    }
+    people.push({name:person.name,title:person.title,source:person.source,options})
+  }
+  if(!people.length)for(const e of listed)fallback.push({email:e.email,source:e.source,kind:e.role?'Shared inbox':'Published · owner unknown'})
+  return {people,fallback}
+}
+
+export function canCheck(r:Research|undefined,address:string){
+  const {people,fallback}=contactOptions(r)
+  return [...fallback,...people.flatMap(p=>p.options)].some(x=>x.email===address)
+}

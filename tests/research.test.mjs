@@ -107,3 +107,13 @@ test('a state name next to a title is not a person',()=>{
  const html='<p>In Florida, Owner</p><p>Paula Perez</p><p>Office Manager</p>'
  assert.deepEqual(extractContacts([{url:'https://x.example/',html}],'x.example').people.map(p=>p.name),['Paula Perez'])
 })
+
+test('ambiguous first names and initials never generate a shared guess',async()=>{
+ const html='<p>Ana Park, Office Manager</p><p>Ana Reed, Events Coordinator</p><p>Alex Park, Managing Partner</p>'
+ const fetch=async url=>String(url).startsWith('https://places.googleapis.com')?Response.json({websiteUri:'https://firm.test/'}):new Response(html,{headers:{'content-type':'text/html'}})
+ const {people}=await researchProspect({placeId:'ChIJfictional0088'},{apiKey:'k',fetch,lookup:publicDns,reserve:async()=>true})
+ assert.equal(people.length,3)
+ const guesses=people.flatMap(p=>p.guesses)
+ assert.ok(guesses.includes('ana.park@firm.test'))
+ assert.ok(!guesses.includes('ana@firm.test')&&!guesses.includes('apark@firm.test'))
+})

@@ -24,25 +24,32 @@ function pick(list: Ranked[], n: number, perType: number, used: Set<string>, fam
   return out
 }
 
-// Payoff of a sample drop: fit, plus weight for institutions where one department leads to
-// many orders, for size, and for website evidence that they buy food for groups.
-function dropValue(p: Ranked): number {
-  const b = BUYERS[p.buyer_type || '']; const a = p.research?.assessment
-  let v = p.fit
-  if (COMMUNITY.includes(p.buyer_type || '')) v += 15
-  if (b?.size === 'large') v += 8
-  if (a?.headcount && !['families', 'members', 'congregants'].includes(a.headcount.what)) v += a.headcount.value >= 100 ? 8 : a.headcount.value >= 25 ? 4 : 0
-  if (a?.buys_food === 'strong') v += 8
-  return v
-}
-// Worth a drop: big enough that one good lunch can turn into many orders.
-function worthADrop(p: Ranked): boolean {
-  const b = BUYERS[p.buyer_type || '']; const a = p.research?.assessment
-  if (!b || a?.buys_food === 'against') return false
-  if (['hotel', 'event_venue'].includes(p.buyer_type || '')) return false // partners, not lunch buyers
-  if (b.size === 'large' || p.buyer_type === 'athletics') return true
-  if (a?.buys_food === 'strong') return true
-  return !!a?.headcount && a.headcount.value >= 25 && !['families', 'members', 'congregants'].includes(a.headcount.what)
+// One set of rules for the shortlist, order and explanation. The weights are
+// prioritization heuristics, not conversion rates. Normalize 139 possible points.
+export function samplePriority(r: Restaurant, p: Ranked) {
+  const type = p.buyer_type || ''
+  const buyer = BUYERS[type], a = p.research?.assessment
+  const limit = r.service_types.includes('full_service') ? 20 : 10
+  const skip = (reason: string) => ({ eligible:false, points:0, score:0, reason, named:false })
+  if (!open(p) || !buyer) return skip('Check the buyer type and current opportunity status.')
+  if (a?.site_mismatch || a?.located_elsewhere?.length) return skip('Confirm the website belongs to this location first.')
+  if (a?.buys_food === 'against') return skip('Check the outside-food policy and business status first.')
+  if (['hotel','event_venue','wedding_venue'].includes(type)) return skip('Ask about referral and vendor requirements before proposing a tasting.')
+  if (r.cate_offer === 'group_dining' || !r.service_types.some(s=>buyer.serviceFit.includes(s))) return skip('Confirm a compatible catering service before proposing samples.')
+  if (p.distance_miles > limit) return skip('Outside the '+limit+' mile sample range for this service.')
+  const size = a?.headcount
+  const count = size && !/^(?:families|members|congregants|(?:guest )?rooms?|beds?)$/i.test(size.what) ? size.value : 0
+  const meals = a?.buys_food === 'strong'
+  if (!isLarge(p) && type !== 'athletics' && !meals && count < 25) return skip('Ask about upcoming meals or confirm a group of at least 25 before committing food.')
+  const parts: Array<[number,string]> = [[p.fit,'kitchen fit']]
+  if (COMMUNITY.includes(type)) parts.push([15,'multiple departments may order'])
+  if (isLarge(p)) parts.push([8,'typically large buyer type (estimate)'])
+  if (size && count >= 25) parts.push([count >= 100 ? 8 : 4,'website mentions '+count+' '+size.what+' (confirm locally)'])
+  if (meals) parts.push([8,'strong meal evidence on the website'])
+  const points = parts.reduce((sum,[n])=>sum+n,0)
+  const named = !!a?.booker?.name && !!a.booker.title && !!a.booker.source
+  const reason = parts.map(([n,label])=>n+' '+label).join(' + ')+'. '+(type==='athletics'?'Team meals qualify for consideration. ':'')+(named?'Named contact breaks ties. ':'')+'Confirm the organizer, date and headcount before a drop.'
+  return {eligible:true, points, score:Math.round(points*100/139), reason, named}
 }
 
 export function buildStrategy(r: Restaurant, prospects: Prospect[], customerOf: (p: Prospect) => { restaurant: string; orders: number } | null = () => null): Play[] {
@@ -50,7 +57,9 @@ export function buildStrategy(r: Restaurant, prospects: Prospect[], customerOf: 
   const ranked = prospects.filter(p => open(p) && !customerOf(p)).map(p => ({ ...p, fit: fitScore(r, p).score })).sort((a, b) => b.fit - a.fit || a.distance_miles - b.distance_miles)
   const dropMiles = r.service_types.includes('full_service') ? 20 : 10
   const used = new Set<string>(), families = new Set<string>()
-  const candidates = pick(ranked.filter(p => p.distance_miles <= dropMiles && worthADrop(p)).sort((a, b) => dropValue(b) - dropValue(a) || a.distance_miles - b.distance_miles), 12, 3, used, families, true)
+  const candidates = pick(ranked.map(p=>({...p, priority:samplePriority(r,p)}))
+    .filter(p=>p.priority.eligible)
+    .sort((a,b)=>b.priority.points-a.priority.points || Number(b.priority.named)-Number(a.priority.named) || a.distance_miles-b.distance_miles), 12, 3, used, families, true)
   const repeat = pick(ranked.filter(p => !isLarge(p) && p.distance_miles <= 20), 10, 3, used, families, true)
   const big = pick(ranked.filter(isLarge), 6, 2, used, families, true)
   return [

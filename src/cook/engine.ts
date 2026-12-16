@@ -2,7 +2,7 @@
 // and src/strategy.ts: per-buyer-type fit scores with reasons, sample drop candidates
 // and the short prospect brief. The preview keeps no history; nothing here is stored.
 import { BUYERS, fitScore, prospectBrief } from '../buyers'
-import { buildStrategy } from '../strategy'
+import { buildStrategy, samplePriority } from '../strategy'
 import type { Prospect, Research, Restaurant } from '../store'
 import type { Lead, Listing, Profile } from './plan'
 
@@ -77,7 +77,7 @@ function whyFits(key: string, food: string, p: Profile, tier: string | null, fit
 }
 
 // Screen 3: every lead scored with the original engine, plus sample drop candidates.
-export type Scored = { lead: Lead; prospect: Prospect; score: number; reasons: string[]; label: string; vertical: Vertical | undefined }
+export type Scored = { lead: Lead; prospect: Prospect; drop: ReturnType<typeof samplePriority>; score: number; reasons: string[]; label: string; vertical: Vertical | undefined }
 export function scoreLeads(listing: Listing, p: Profile, leads: Lead[], facts: Record<string, Research>, radius: number) {
   const r = asRestaurant(listing, p)
   const seen = new Set<string>()
@@ -87,7 +87,7 @@ export function scoreLeads(listing: Listing, p: Profile, leads: Lead[], facts: R
     seen.add(lead.placeId)
     const prospect = asProspect(lead, facts[lead.placeId])
     const fit = fitScore(r, prospect)
-    rows.push({ lead, prospect, score: fit.score, reasons: fit.reasons, label: BUYERS[lead.buyerType]?.label ?? 'Organization', vertical: verticalOf(lead.buyerType) })
+    rows.push({ lead, prospect, drop: samplePriority(r,{...prospect,fit:fit.score}), score: fit.score, reasons: fit.reasons, label: BUYERS[lead.buyerType]?.label ?? 'Organization', vertical: verticalOf(lead.buyerType) })
   }
   rows.sort((a, b) => b.score - a.score || a.lead.distanceMiles - b.lead.distanceMiles)
   const plays = buildStrategy(r, rows.map(x => x.prospect))

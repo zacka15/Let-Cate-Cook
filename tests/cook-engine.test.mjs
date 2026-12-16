@@ -5,12 +5,13 @@ import assert from 'node:assert/strict'
 import { build } from 'esbuild'
 import { mkdtempSync } from 'node:fs'
 import { tmpdir } from 'node:os'
+import { pathToFileURL } from 'node:url'
 import { join } from 'node:path'
 
 const dir = mkdtempSync(join(tmpdir(), 'cook-'))
 await build({ entryPoints: ['src/cook/engine.ts', 'src/cook/plan.ts'], bundle: true, format: 'esm', platform: 'node', outdir: dir, logLevel: 'silent' })
-const { verticalFits, scoreLeads, VERTICALS } = await import(join(dir, 'engine.js'))
-const { inferProfile } = await import(join(dir, 'plan.js'))
+const { verticalFits, scoreLeads, VERTICALS } = await import(pathToFileURL(join(dir, 'engine.js')).href)
+const { inferProfile, contactOptions, canCheck } = await import(pathToFileURL(join(dir, 'plan.js')).href)
 
 const listing = { placeId: 'r1', name: 'Fictional Trattoria', address: '1 Main St, Nashville, TN 37214, USA', location: { latitude: 36.17, longitude: -86.68 },
   primaryType: 'italian_restaurant', types: ['italian_restaurant', 'restaurant'], businessStatus: 'OPERATIONAL', phone: '', website: '', mapsUrl: '', hours: [], priceLevel: 'PRICE_LEVEL_MODERATE', priceRange: null }
@@ -40,4 +41,42 @@ test('screen 3 scores each prospect with reasons and names its buyer type', () =
   assert.deepEqual(rows.map(r => r.label).sort(), ['Hospital', 'Law firm', 'University'])
   assert.ok(rows[0].score >= rows[1].score && rows[1].score >= rows[2].score)
   assert.ok(samples.has('b') && samples.has('c'), 'hospitals and universities are sample drop candidates')
+})
+
+const source='https://firm.test/team'
+const staff=(name,guesses=[])=>({name,title:'Office Manager',source,guesses,email:null})
+const research={domain:'firm.test',website:source,pages:[source],phones:[],people:[],emails:[{email:'info@firm.test',source,onDomain:true,role:true}]}
+test('only unique, on-site named guesses can be checked and shared inboxes are fallback only',()=>{
+ const a={...research,people:[staff('Ana Park',['ana@firm.test','ana.park@firm.test','ana@unrelated.test']),staff('Ana Smith',['ana@firm.test'])]}
+ assert.deepEqual(contactOptions(a).people[0].options.map(x=>x.kind),['Guessed'])
+ assert.ok(canCheck(a,'ana.park@firm.test'))
+ for(const email of ['ana@firm.test','info@firm.test','ana@unrelated.test'])assert.ok(!canCheck(a,email))
+ assert.equal(contactOptions(research).fallback[0].kind,'Shared inbox')
+ for(const assessment of [{site_mismatch:true},{located_elsewhere:['elsewhere']},{buys_food:'against'}])assert.ok(!canCheck({...a,assessment},'ana.park@firm.test'))
+})
+test('published individual address keeps its own source and untrusted staff pages are excluded',()=>{
+ const contact={...staff('Ana Park'),email:'ana.park@firm.test'}
+ const r={...research,people:[contact,{...staff('Alex Park'),source:'https://other.test'}],emails:[{email:contact.email,onDomain:true,role:false,source:source+'/directory'}]}
+ const result=contactOptions(r)
+ assert.equal(result.people.length,1)
+ assert.deepEqual(result.people[0].options,[{email:contact.email,kind:'Published',source:source+'/directory'}])
+})
+test('tasting reasons and shortlist use identical eligibility, including service and location holds',()=>{
+ const p={...inferProfile(listing),portable:true,events:false,balanced:false}
+ const check=(type,assessment={},d=3,kitchen=p)=>scoreLeads(listing,kitchen,[lead('test',type,d)],{test:{...research,assessment:{buys_food:'unknown',signals:[],score_adjust:0,...assessment}}},30)
+ for(const result of [check('wedding_venue',{buys_food:'strong'}),check('hospital',{site_mismatch:true}),check('hospital',{buys_food:'against'}),check('hospital',{},11),check('law_firm',{headcount:{value:200,what:'beds'}}),check('hospital',{},1,{...p,portable:false})]){
+   assert.equal(result.samples.size,0)
+   assert.equal(result.rows[0].drop.eligible,false)
+ }
+ const selected=check('law_firm',{headcount:{value:30,what:'employees'}})
+ assert.ok(selected.samples.has('test'))
+ assert.match(selected.rows[0].drop.reason,/30 employees/)
+ assert.equal(selected.rows[0].drop.points,selected.rows[0].score+4)
+ assert.ok(selected.rows[0].drop.score<=100)
+})
+test('same-priority sample candidates prefer the person with a named organizer',()=>{
+ const p={...inferProfile(listing),portable:true}
+ const a={...research,assessment:{buys_food:'unknown',signals:[],booker:staff('Ana Park')}}
+ const res=scoreLeads(listing,p,[lead('a','hospital',2),lead('b','hospital',2)],{b:a},10)
+ assert.deepEqual([...res.samples],['b','a'])
 })

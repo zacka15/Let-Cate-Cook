@@ -156,9 +156,10 @@ export async function researchProspect({placeId},{apiKey,fetch=globalThis.fetch,
   const locals=new Set([first+'.'+last,first+'_'+last,first+last,first[0]+last])
   return found.emails.filter(e=>e.onDomain&&!e.role&&locals.has(e.email.split('@')[0]))
  })
+ const candidates=found.people.map(p=>candidateEmails(p.name,domain,pattern))
  const people=found.people.map((p,i)=>{
   const listed=matches[i].find(e=>matches.filter(row=>row.includes(e)).length===1)
-  const guesses=listed?[]:candidateEmails(p.name,domain,pattern).filter(email=>!published.has(email))
+  const guesses=listed?[]:candidates[i].filter(email=>!published.has(email)&&!ROLE_LOCALS.test(email.split("@")[0])&&candidates.filter(list=>list.includes(email)).length===1)
   return {...p,email:listed?.email||null,guesses}
  })
  return {website:home?.url||website,phone,domain,pages:pages.map(p=>p.url),emails:found.emails,phones:found.phones,people,pattern,

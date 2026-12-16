@@ -116,3 +116,13 @@ footer{font-size:12px}.pin{display:none}.brand{font-size:19px;gap:4px}nav{gap:9p
 .tag{font-size:12.5px;background:white;border:1px solid var(--line);border-radius:12px;padding:3px 9px}
 .warnTag{background:#ffe8d7;border-color:#f4c4a3;color:#843312}
 .scroll i{display:inline-block;margin-right:8px}.scroll i.ok{color:#22623f}
+
+.person{border:1px solid var(--line);padding:16px;border-radius:14px;margin:14px 0;background:#fff}
+.person .email{margin-top:10px;padding-top:8px}
+.email small{margin-top:2px}
+
+.dropCase{background:#fcf0df;border:1px solid #efd5b6;border-radius:12px;padding:15px 18px;margin-top:15px}
+.dropCase p{font-size:15px;margin-bottom:0}
+.cook .score{width:auto;height:auto;white-space:nowrap;padding:5px 10px;border-radius:12px;flex-shrink:0}
+.cook .titleline{flex-wrap:wrap}
+.scroll i{display:block}
