@@ -234,12 +234,14 @@ test('sample list keeps spots for office lunches and institutions in a versatile
  leads.forEach((l,i)=>{l.name=l.name+' '+i})
  const res=scoreLeads(listing,p,leads,{},10)
  const lanes=[...res.samples].map(id=>res.rows.find(r=>r.lead.placeId===id).drop.lane)
- assert.ok(lanes.filter(x=>x==='office').length>=4)
+ assert.ok(lanes.filter(x=>x==='office').length>=5)
+ const types=[...res.samples].map(id=>res.rows.find(r=>r.lead.placeId===id).lead.buyerType).filter(t=>t!=='hospital'&&t!=='university')
+ assert.equal(new Set(types).size,types.length)
  assert.ok(lanes.filter(x=>x==='institution').length>=4)
 })
 test('preschools, elementary schools and long-term care hospitals are held from samples',()=>{
  const p={...inferProfile(listing),portable:true,events:true}
- const res=scoreLeads(listing,p,[{...lead('a','school',1),name:'The Gardner School of Midtown'},{...lead('b','school',1),name:'Churchwell Elementary School'},{...lead('c','hospital',1),name:'Select Specialty Hospital - Nashville'}],{},10)
+ const res=scoreLeads(listing,p,[{...lead('a','school',1),name:'The Gardner School of Midtown'},{...lead('b','school',1),name:'Churchwell Elementary School'},{...lead('c','hospital',1),name:'Select Specialty Hospital - Nashville'},{...lead('d','health_admin',1),name:'Nashville Healthcare Center MetroCenter'}],{},10)
  assert.equal(res.samples.size,0)
  assert.ok(res.rows.every(r=>!r.drop.eligible))
 })

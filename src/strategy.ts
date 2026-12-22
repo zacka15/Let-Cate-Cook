@@ -15,6 +15,8 @@ const COMMUNITY = ['hospital', 'university', 'school']
 export const REPEAT_OFFICE = ['title_closing', 'law_firm', 'accounting_firm', 'finance', 'health_admin', 'software', 'architecture', 'corporate_office']
 // Listings that rarely buy catered meals for adults, even when the buyer type fits.
 export const NOT_A_DROP = /\b(pre-?school|pre-?k|day ?care|child ?care|early (learning|childhood)|montessori|kindercare|primrose|goddard|gardner school|learning center|elementary|nursery)\b/i
+// Residential care facilities are often listed as health administration or hospitals; staff meals exist but headcount on shift is small.
+const CARE_FACILITY = /\b(nursing|skilled care|assisted living|senior living|memory care|healthcare center|health care center|rehab(ilitation)? center|post-acute)\b/i
 const SMALL_HOSPITAL = /\b(select specialty|kindred|long[- ]term acute|ltach?|nursing (home|center)|skilled nursing|hospice|behavioral health hospital)\b/i
 // Sample drop lanes. Each lane keeps its own spots so one kind of buyer never fills the list.
 export type Lane = 'office' | 'institution' | 'other'
@@ -53,6 +55,7 @@ export function samplePriority(r: Restaurant, p: Ranked) {
   const count = size && !/^(?:families|members|congregants|(?:guest )?rooms?|beds?)$/i.test(size.what) ? size.value : 0
   const meals = a?.buys_food === 'strong'
   if (type === 'school' && NOT_A_DROP.test(p.name) && !meals) return skip('Preschools and elementary schools rarely buy catered lunch. Offer a teacher appreciation menu instead.')
+  if (['health_admin','hospital','medical_practice'].includes(type) && CARE_FACILITY.test(p.name) && count < 100) return skip('Residential care facilities have small shifts. Confirm headcount and who orders staff meals before a drop.')
   if (type === 'hospital' && SMALL_HOSPITAL.test(p.name) && count < 100) return skip('Specialty and long-term care hospitals have small staffs. Confirm headcount before a drop.')
   const recurring = lunches(r) && REPEAT_OFFICE.includes(type)
   if (!recurring && ['title_closing','finance','architecture','construction','software','creative','staffing','health_admin','nonprofit','government'].includes(type)&&!meals&&count<25)return skip('Confirm a group of 25 or recurring catered meals before offering samples.')
@@ -82,13 +85,15 @@ export function buildStrategy(r: Restaurant, prospects: Prospect[], customerOf: 
     .sort((a,b)=>b.priority.points-a.priority.points || Number(b.priority.named)-Number(a.priority.named) || a.distance_miles-b.distance_miles)
   // Reserve spots per lane (recurring office lunches, institutions), then fill with the best of the rest.
   const lane = (l: Lane) => eligible.filter(p => p.priority.lane === l)
-  const reserved = [...pick(lane('office'), 5, 2, used, families, true), ...pick(lane('institution'), 4, 2, used, families, true)]
+  // Offices: one per type (title, law, accounting, finance...) so the biggest-scoring type can't take every spot.
+  const reserved = [...pick(lane('office'), 6, 1, used, families, true), ...pick(lane('institution'), 4, 2, used, families, true)]
+  reserved.push(...pick(lane('other'), 12 - reserved.length, 1, used, families, true))
   const candidates = [...reserved, ...pick(eligible, 12 - reserved.length, 3, used, families, true)]
     .sort((a,b)=>b.priority.points-a.priority.points || Number(b.priority.named)-Number(a.priority.named) || a.distance_miles-b.distance_miles)
   const repeat = pick(ranked.filter(p => !isLarge(p) && p.distance_miles <= 20), 10, 3, used, families, true)
   const big = pick(ranked.filter(isLarge), 6, 2, used, families, true)
   return [
-    { key: 'samples', title: 'Sample drop candidates', why: `Places within ${dropMiles} mi where one good lunch could turn into many orders. The list keeps spots for recurring office lunches (title, law, accounting, finance, health and design firms) and for institutions (hospital units, university departments), then adds the strongest of the rest. You pick which to do; the restaurant pays for each drop.`, prospects: candidates },
+    { key: 'samples', title: 'Sample drop candidates', why: `Places within ${dropMiles} mi where one good lunch could turn into many orders. The list keeps up to six spots for recurring office lunches (one each for title, law, accounting, finance, health and design firms), four for institutions (hospital units, university departments) and the rest for other strong fits. You pick which to do; the restaurant pays for each drop.`, prospects: candidates },
     { key: 'repeat', title: 'Repeat buyers to work', why: 'Offices and practices within 20 mi with recurring meetings and staff meals. Reach them by email and a menu, not a sample.', prospects: repeat },
     { key: 'big', title: 'Other big relationships', why: 'Large organizations outside sample range, plus hotels and venues. Aim for preferred-vendor status; worth a personal visit.', prospects: big },
     ...(existing.length ? [{ key: 'customers', title: 'Already Cate customers', why: 'Prioritize repeat buyers with two or more orders for relationship review. No cold outreach or sample drops: offer this restaurant only through opt-in suggestions or a rotation program.', prospects: existing.slice(0, 12) }] : []),
