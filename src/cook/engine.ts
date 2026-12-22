@@ -1,4 +1,5 @@
 import {organizations} from './organizations'
+import {matchCustomer} from '../../server/customer-keys.mjs'
 import type {CateCustomer} from '../places'
 // Connects the restaurant preview (/cook/) to the original scoring engine in src/buyers.ts
 // and src/strategy.ts: per-buyer-type fit scores with reasons, sample drop candidates
@@ -86,8 +87,8 @@ function whyFits(key: string, food: string, p: Profile, tier: string | null, fit
 }
 
 // Screen 3: every lead scored with the original engine, plus sample drop candidates.
-export type Scored = { locations:Lead[]; opportunity:ReturnType<typeof opportunity>; lead: Lead; prospect: Prospect; drop: ReturnType<typeof samplePriority>; score: number; reasons: string[]; breakdown?:string; label: string; vertical: Vertical | undefined }
-export function scoreLeads(listing: Listing, p: Profile, leads: Lead[], facts: Record<string, Research>, radius: number,customers:CateCustomer[]=[]) {
+export type Scored = { customer:CateCustomer|null; locations:Lead[]; opportunity:ReturnType<typeof opportunity>; lead: Lead; prospect: Prospect; drop: ReturnType<typeof samplePriority>; score: number; reasons: string[]; breakdown?:string; label: string; vertical: Vertical | undefined }
+export function scoreLeads(listing: Listing, p: Profile, leads: Lead[], facts: Record<string, Research>, radius: number,customers:CateCustomer[]=[],own:CateCustomer[]=[]) {
   const r = asRestaurant(listing, p)
   const rows:Scored[]=[]
   for (const locations of organizations(listing,leads,facts,radius,customers)) {
@@ -101,10 +102,16 @@ export function scoreLeads(listing: Listing, p: Profile, leads: Lead[], facts: R
     if(opp.held&&drop.eligible){
       drop.eligible=false;drop.reason=opp.evidence;drop.score=0;drop.points=0
     }
-    rows.push({ locations, opportunity:opp, lead, prospect, drop, score: fit.score, reasons: fit.reasons, breakdown:fit.breakdown, label: BUYERS[lead.buyerType]?.label ?? 'Organization', vertical: verticalOf(lead.buyerType) })
+    // The operator's own customer list: flag, never hide. Existing buyers get a win-back, not a free sample.
+    const customer=own.length?locations.map(l=>matchCustomer({name:l.name,website:facts[l.placeId]?.assessment?.site_mismatch?'':facts[l.placeId]?.website},own)).find(Boolean)||null:null
+    if(customer){
+      drop.eligible=false;drop.score=0;drop.points=0
+      drop.reason='Already a customer ('+customer.orders+(customer.orders===1?' order':' orders')+(customer.last?', last '+customer.last:'')+'). Win them back with a reorder offer, not a free sample.'
+    }
+    rows.push({ customer, locations, opportunity:opp, lead, prospect, drop, score: fit.score, reasons: fit.reasons, breakdown:fit.breakdown, label: BUYERS[lead.buyerType]?.label ?? 'Organization', vertical: verticalOf(lead.buyerType) })
   }
   rows.sort((a, b) => b.score - a.score || a.lead.distanceMiles - b.lead.distanceMiles)
-  const plays = buildStrategy(r, rows.filter(x=>!x.opportunity.held).map(x => x.prospect))
+  const plays = buildStrategy(r, rows.filter(x=>!x.opportunity.held&&!x.customer).map(x => x.prospect))
   const samples = new Set((plays.find(x => x.key === 'samples')?.prospects ?? []).map(x => x.id))
   return { rows, samples, restaurant: r, picks:mustWin(rows) }
 }
@@ -138,7 +145,7 @@ function opportunity(r:Restaurant,p:Prospect,fit:number){
 }
 
 export function mustWin(rows:Scored[]){
-  const available=rows.filter(x=>!x.opportunity.held&&x.score>=50&&!!x.prospect.research&&(x.opportunity.reach>0||!!x.prospect.research.website))
+  const available=rows.filter(x=>!x.opportunity.held&&!x.customer&&x.score>=50&&!!x.prospect.research&&(x.opportunity.reach>0||!!x.prospect.research.website))
   const picks:{row:Scored; goal:string; why:string; move:string}[]=[]
   const used=new Set<string>()
   const family=(x:Scored)=>x.lead.name.toLowerCase().replace(/[^a-z0-9 ]/g,'').split(/\s+/).slice(0,2).join(' ')

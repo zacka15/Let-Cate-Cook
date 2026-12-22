@@ -6,7 +6,9 @@ import type {CateCustomer} from '../places'
 import {safeBuyer} from './plan'
 import {Picks,TerritoryView,Handoff} from './Board'
 import {territory} from './territory'
-import {useMemo,useRef,useState, type FormEvent} from 'react'
+import {useEffect,useMemo,useRef,useState, type FormEvent} from 'react'
+import {loadCustomers,parseCustomers,saveCustomers,type OwnCustomer} from './customers'
+import {LANE_LABEL} from '../strategy'
 import {createRoot} from 'react-dom/client'
 import {findRestaurants,lookupRestaurant,researchProspect,verifyEmail,betaCode,type PlaceMatch} from '../places'
 import type {Research} from '../store'
@@ -100,6 +102,7 @@ function Detail({partnerView,row,restaurant,listing,facts,working,problem,checks
  const why=[...new Set([...(card?.reasons??[]),...row.reasons.filter(r=>!/^Their website/.test(r))])].slice(0,4)
  return <article className="panel detail">
   <div className="eyebrow">{row.label} · {l.distanceMiles} mi{sample?' · Sample drop candidate':''}</div>
+  {row.customer&&<p className="customerNote"><strong>Your customer</strong> · {row.customer.orders} {row.customer.orders===1?'order':'orders'}{row.customer.last?', last '+row.customer.last:''}. Win back with a reorder offer from {listing.name}, not a cold intro or a free sample.</p>}
   <div className="titleline"><h2>{l.name}</h2><span className={'score '+(row.score>=70?'hi':row.score>=55?'mid':'lo')} title="Fit score out of 100">Fit {row.score}/100</span></div>
   <p>{trimAddress(l.address)} {staffLabel(row)&&<b> · {staffLabel(row)} (confirm locally)</b>}</p>
   {row.locations.length>1&&<details><summary>{row.locations.length} locations · one organization</summary>{row.locations.map(loc=><p key={loc.placeId}><a href={mapsLink(loc)} target="_blank" rel="noreferrer">{loc.name}</a> · {loc.address}</p>)}</details>}
@@ -139,11 +142,11 @@ function Detail({partnerView,row,restaurant,listing,facts,working,problem,checks
   </section>
   <p><b>Account potential · {row.opportunity.potential}</b> {row.opportunity.referral&&' · Partnership signal'}</p>
   <p>{row.opportunity.evidence}</p>
-  {facts&&<p className="next"><strong>Next move · </strong>{hold?'Check service compatibility, location and policies before outreach.':partnerView?question:sample?'Confirm who orders and the next date before offering lunch.':b?.opener??card?.move}</p>}
+  {facts&&<p className="next"><strong>Next move · </strong>{row.customer?'Send a reorder note with the menu and ask about their next meeting.':hold?'Check service compatibility, location and policies before outreach.':partnerView?question:sample?'Confirm who orders and the next date before offering lunch.':b?.opener??card?.move}</p>}
   {!partnerView&&<details className="dropCase"><summary>
    <strong>{sample?'Sample priority':row.drop.eligible?'Eligible · outside shortlist':'Hold samples'}{row.drop.eligible?' · '+row.drop.score+'/100':''}</strong>
    </summary><p>{row.drop.reason}</p>
-   {row.drop.eligible&&<small>{row.drop.points} of 139 possible points, shown on a 100-point scale. Up to 12 picks, three per type and one per organization family.</small>}
+   {row.drop.eligible&&<small>{LANE_LABEL[row.drop.lane]}</small>}
   </details>}
   <div className="links"><button className="link" aria-expanded={map} onClick={()=>setMap(!map)}>{map?'Close map':'Show map'}</button>
     <a href={mapsLink(l)} target="_blank" rel="noreferrer">Google Maps ↗</a>
@@ -152,6 +155,7 @@ function Detail({partnerView,row,restaurant,listing,facts,working,problem,checks
   <details className="reason"><summary>Fit breakdown &amp; sources</summary>
    {facts&&card&&<p className="aim"><strong>{card.offer}</strong> · aim for {card.goal}</p>}
    {row.breakdown&&<p>{row.breakdown}<br/><small>Rounded and capped at 100. These weights estimate fit, not conversion odds.</small></p>}
+   {row.drop.math&&<p><small>Sample priority: {row.drop.math}</small></p>}
    <ul>{why.map(x=><li key={x}>{x}</li>)}</ul>
    {card&&<p className="tags">{card.facts.map(f=><span key={f} className="tag">{f}</span>)}{card.warnings.map(w=><span key={w} className="tag warnTag">{w}</span>)}</p>}
    {signal&&<a className="quote" target="_blank" rel="noreferrer" href={safeURL(signal.source)}>“{signal.quote}” ↗</a>}
@@ -174,6 +178,17 @@ export function Cook(){
  const [waiting,setWaiting]=useState<string[]>([]),[failures,setFailures]=useState<Record<string,string>>({})
  const [manuals,setManuals]=useState<Record<string,WebContact>>({})
  const [excluded,setExcluded]=useState<CateCustomer[]>([])
+ const [own,setOwn]=useState<OwnCustomer[]>([]),[ownNote,setOwnNote]=useState('')
+ const placeId=listing?.placeId
+ useEffect(()=>{setOwn(placeId?loadCustomers(placeId):[]);setOwnNote('')},[placeId])
+ async function importCustomers(file?:File){
+   if(!file||!listing)return
+   try{
+     const list=parseCustomers(await file.text(),listing.name)
+     if(!list.length){setOwnNote('No organizations found in that file. Include a Company or Customer column.');return}
+     setOwn(list);setOwnNote(saveCustomers(listing.placeId,list)?'':'Loaded for this session only. This browser blocked saving.')
+   }catch{setOwnNote('Could not read that file. Export it as CSV and try again.')}
+ }
  const [depth,setDepth]=useState(25)
  const checking=useRef(new Set<string>())
  const [checks,setChecks]=useState<Checks>({}),[verifying,setVerifying]=useState('')
@@ -183,7 +198,7 @@ export function Cook(){
  const [category,setCategory]=useState(''),[showMap,setShowMap]=useState(false),[running,setRunning]=useState(false)
  const stop=useRef(false)
  const generation=useRef(0),detail=useRef<HTMLDivElement>(null)
- const scored=useMemo(()=>listing&&profile?scoreLeads(listing,profile,leads,facts,radius,excluded):null,[listing,profile,radius,leads,facts,excluded])
+ const scored=useMemo(()=>listing&&profile?scoreLeads(listing,profile,leads,facts,radius,excluded,own):null,[listing,profile,radius,leads,facts,excluded,own])
  const [channel,setChannel]=useState('All')
  const [roles,setRoles]=useState<Record<string,Role>>({})
  const [demo,setDemo]=useState(false)
@@ -197,7 +212,7 @@ export function Cook(){
  const scoped=rows.filter(r=>inVertical(r,vertical))
  const typesHere=buyerCounts(scoped)
  const group=scoped.filter(r=>!category||category===r.lead.buyerType)
- const inFilter=(r:Scored)=>!filter||stage(r)===filter||(filter==='direct'?direct(r):filter==='named'?named(r):filter==='samples'&&samples.has(r.lead.placeId))
+ const inFilter=(r:Scored)=>!filter||stage(r)===filter||(filter==='direct'?direct(r):filter==='named'?named(r):filter==='customers'?!!r.customer:filter==='samples'&&samples.has(r.lead.placeId))
  const stage=(r:Scored)=>r.opportunity.held?'hold':(['open','approval','preferred'].includes(facts[r.lead.placeId]?.assessment?.policy?.kind??'')?'policy':'check')
  const ordered=filter==='samples'?Array.from(samples,id=>rows.find(r=>r.lead.placeId===id)!).filter(Boolean):rows
  const rankedRows=channel==='Partner'?[...ordered].sort((a,b)=>['policy','check','hold'].indexOf(stage(a))-['policy','check','hold'].indexOf(stage(b))):ordered
@@ -281,7 +296,7 @@ export function Cook(){
      const blocked=await exclusions(listing.placeId)
      if(context!==generation.current)return
      history.current=blocked;setExcluded(blocked)
-     const {rows:ranked}=scoreLeads(listing,profile,result.organizations,facts,radius,blocked)
+     const {rows:ranked}=scoreLeads(listing,profile,result.organizations,facts,radius,blocked,own)
      if(!ranked.length)throw new Error(result.warnings?.length?'The search was incomplete. Try again.':'No prospects found in this radius. Try a wider area.')
      setChannel("All");setRoles({});setLeads(result.organizations);setSearch('');setFilter('');setActive(ranked[0].lead.placeId);go(2)
      if(result.warnings?.length)setNotice('Some searches were incomplete. The list contains confirmed results only. '+result.warnings[0])
@@ -333,6 +348,10 @@ export function Cook(){
  {channel==='Partner'&&<p>Check outside catering rules, existing vendors and who recommends caterers. Confirm the approval process before offering a tasting.</p>}
  <div className="links"><button className="secondary" disabled={!transferable.length} onClick={()=>saveFile(transferable.map(r=>({id:r.lead.placeId,name:r.lead.name,role:roleOf(r)})),'Cate-plan')}>Export relationships · {transferable.length}</button><small>Import this JSON into the local workspace. Held accounts are excluded.</small><button className="secondary" disabled={!visible.length} onClick={()=>download(visible)}>Export CSV · {visible.length}</button>
  <small>{connected?'Cate history checked':teamMode?'Known Toast buyers and prior pipeline outreach excluded · Gmail history not connected':'Preview · prior orders and outreach not checked'} {running?' · Research in progress':''}</small></div>
+ <div className="ownList"><label className="secondary">{own.length?'Replace customer list':'Add your customer list (CSV)'}<input type="file" accept=".csv,.tsv,.txt,text/csv" hidden onChange={e=>{void importCustomers(e.target.files?.[0]);e.target.value=''}}/></label>
+  <small>{own.length?own.length+' customers loaded · '+allRows.filter(r=>r.customer).length+' found in this territory · flagged for win-back, never offered samples':'Optional. A Toast customer export works. Stays in this browser only.'}</small>
+  {own.length>0&&<button className="link" onClick={()=>{setOwn([]);if(listing)saveCustomers(listing.placeId,[])}}>Clear</button>}
+  {ownNote&&<small role="status">{ownNote}</small>}</div>
  {channel==="All"&&scored&&scored.picks.length>0&&<Picks items={scored.picks} open={openPick}/>}
  <div className="tools">
  <label>Buyer type<select value={category} onChange={e=>{setCategory(e.target.value);setActive('')}}><option value="">All types ({scoped.length})</option>
@@ -345,13 +364,13 @@ export function Cook(){
  {vertical&&<div className="filters subtype" role="group" aria-label="Specific buyer types">
  <button aria-pressed={!category} onClick={()=>setCategory('')}>All types <span>{scoped.length}</span></button>
  {typesHere.map(([k,n])=><button key={k} aria-pressed={category===k} onClick={()=>{setCategory(category===k?'':k);setActive('')}}>{BUYERS[k].label} <span>{n}</span></button>)}</div>}
- <div className="filters" role="group" aria-label="Research and sample status">{[{key:'',label:'All prospects',n:group.length},...(channel==='Partner'?['policy','check','hold'].map((key,i)=>({key,label:['Policy found','Needs research','On hold'][i],n:group.filter(r=>stage(r)===key).length})):[{key:'samples',label:'Sample drop candidates',n:group.filter(r=>samples.has(r.lead.placeId)).length}]),{key:'named',label:'Has a named contact',n:group.filter(named).length},{key:'direct',label:'Reoon safe email',n:group.filter(direct).length}].map(a=><button key={a.key} aria-pressed={filter===a.key} onClick={()=>{setFilter(a.key);setActive('')}}>{a.label} <span>{a.n}</span></button>)}</div>
+ <div className="filters" role="group" aria-label="Research and sample status">{[{key:'',label:'All prospects',n:group.length},...(channel==='Partner'?['policy','check','hold'].map((key,i)=>({key,label:['Policy found','Needs research','On hold'][i],n:group.filter(r=>stage(r)===key).length})):[{key:'samples',label:'Sample drop candidates',n:group.filter(r=>samples.has(r.lead.placeId)).length}]),{key:'named',label:'Has a named contact',n:group.filter(named).length},{key:'direct',label:'Reoon safe email',n:group.filter(direct).length},...(own.length?[{key:'customers',label:'Your customers',n:group.filter(r=>!!r.customer).length}]:[])].map(a=><button key={a.key} aria-pressed={filter===a.key} onClick={()=>{setFilter(a.key);setActive('')}}>{a.label} <span>{a.n}</span></button>)}</div>
  <small role="status">{visible.length} matching prospects {category&&' · '+BUYERS[category].label}</small>
  {showMap&&<TerritoryView rows={visible} current={current} samples={samples} radius={radius} listing={listing} open={x=>{setActive(x.lead.placeId);requestAnimationFrame(()=>document.getElementById('lead-'+x.lead.placeId)?.scrollIntoView({block:'nearest'}))}}/>}
  <div className="results"><section className="list panel"><input aria-label="Filter prospects" type="search" placeholder="Find a business in this list" value={search} onChange={e=>setSearch(e.target.value)}/>
  <div className="scroll">{visible.map(t=><button id={'lead-'+t.lead.placeId} key={t.lead.placeId} aria-pressed={current===t} onClick={()=>{setActive(t.lead.placeId);if(window.innerWidth<820)detail.current?.scrollIntoView({behavior:'smooth'})}}>
  <div><b>{t.lead.name}</b>{channel==='Partner'&&<small>{t.opportunity.held?'On hold':facts[t.lead.placeId]?guidance[facts[t.lead.placeId].assessment?.policy?.kind??'unknown'][0]:'Research pending'}</small>}<small><span className="buyerTag">{t.label}</span> · {t.lead.distanceMiles} mi {t.locations.length>1&&" · "+t.locations.length+" locations"} {staffLabel(t)&&" · "+staffLabel(t)}</small>
- {channel!=="Partner"&&roleOf(t)!=="Partner"&&samples.has(t.lead.placeId)&&<i>Sample priority {t.drop.score}/100 </i>}{waiting.includes(t.lead.placeId)?<small>Reading website…</small>:direct(t)?<i className="ok">Reoon safe email</i>:named(t)?<i className="ok">Named contact</i>:null}</div><span className={'score '+(t.score>=70?'hi':t.score>=55?'mid':'lo')} title="Kitchen fit">Fit {t.score}</span></button>)}
+ {t.customer&&<i className="customer">Your customer · {t.customer.orders} {t.customer.orders===1?'order':'orders'} </i>}{channel!=="Partner"&&roleOf(t)!=="Partner"&&samples.has(t.lead.placeId)&&<i>Sample priority {t.drop.score}/100 </i>}{waiting.includes(t.lead.placeId)?<small>Reading website…</small>:direct(t)?<i className="ok">Reoon safe email</i>:named(t)?<i className="ok">Named contact</i>:null}</div><span className={'score '+(t.score>=70?'hi':t.score>=55?'mid':'lo')} title="Kitchen fit">Fit {t.score}</span></button>)}
  {!visible.length&&<p>{filter==='direct'?'No safe published address yet. Open All to research more locations.':filter==='named'?'No named contacts found yet. Open All and read another prospect’s website.':'No matches here. Try another group or edit the radius.'}</p>}</div></section>
  <div ref={detail}>{current&&<label>Relationship for this plan<select value={roleOf(current)} onChange={e=>setRoles({...roles,[current.lead.placeId]:e.target.value as Role})}><option value="Buyer">Direct buyer</option><option value="Partner">Referral partner</option><option>Both</option></select></label>}{current&&scored&&<Detail partnerView={channel==="Partner"||roleOf(current)==="Partner"} key={current.lead.placeId+channel+roleOf(current)} row={current} restaurant={scored.restaurant} listing={listing} facts={facts[current.lead.placeId]} working={waiting.includes(current.lead.placeId)} problem={failures[current.lead.placeId]} checks={checks} manual={manuals[current.lead.placeId]} saveManual={value=>setManuals(prev=>({...prev,[current.lead.placeId]:value}))} verify={verify} busy={verifying} look={()=>{setActive(current.lead.placeId);void research(current.lead.placeId,generation.current,true)}} sample={channel!=="Partner"&&roleOf(current)!=="Partner"&&samples.has(current.lead.placeId)}/>}</div></div>
  <Handoff listing={listing} radius={radius} items={scored?.picks||[]}/></>}

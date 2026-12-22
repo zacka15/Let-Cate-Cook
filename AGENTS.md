@@ -12,9 +12,17 @@ Zack tests changes on main. Work directly on main, push finished changes to main
 2. Check which version you have below. Verify relevant code and tests before relying on a status claim. Flag discrepancies and correct the handoff.
 3. Use the current request to choose the task. If asked to continue without further direction, prioritize the public restaurant experience on main.
 
-## December 22 · main
+## December 22 · main · partner policy
 
 Partner view prioritizes published catering policy clues, quotes linked evidence and adapts outreach. Restrictions or conflicting signals hold outreach. Website rules scan selected HTML only. Practice checker uses pasted text locally. Confirm event-specific eligibility with the venue.
+
+## December 22 · main · sample lanes, own customer list, noise rules
+
+- Sample drop candidates reserve up to 5 spots for recurring office lunch types (title, law, accounting, finance, health admin, software, architecture, corporate HQ; from pilot reorders) and up to 4 for institutions (hospitals, universities, schools), then fill to 12 with the best of the rest. No kitchen is boxed into one strategy: a kitchen offering drop-off and full service gets both lanes. With drop-off or boxed service, those office types are eligible without a reported headcount and earn 15 points, matching the institution bonus. See `samplePriority` and `buildStrategy` in `src/strategy.ts`.
+- Preschools, daycares and elementary schools, and specialty or long-term care hospitals under 100 reported staff, are held from samples. Entrance labels such as "(Employees Only)" are stripped from listing names (`tidyName` in `src/cook/organizations.ts`).
+- Operators can load their own customer list (CSV, e.g. a Toast export) per restaurant in /cook/ screen 3. It is parsed and stored in localStorage only (`src/cook/customers.ts`), never sent to a server. Matches are flagged "Your customer", get a win-back next move, and are excluded from sample candidates and must-win picks. They are not hidden. Team-mode exclusions still hide accounts as before.
+- The card shows the sample lane in one line; point math moved under Fit breakdown.
+- 101 tests, strict lint and build passed locally. Next: verify on production with a real restaurant and a real customer export.
 
 ## December 16 · main · buyer and partner channels
 

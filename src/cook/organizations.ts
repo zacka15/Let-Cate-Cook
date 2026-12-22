@@ -16,9 +16,11 @@ function root(l:Lead){
  return n.replace(/^the /,'').replace(/\bmedical center\b/g,'med center').replace(/\s+(?:building|pavilion|campus|tower|location|department|office|branch)\b.*$/,'').trim()
 }
 
+// Google listing labels that describe the entrance, not the organization.
+export const tidyName=(name:string)=>name.replace(/\s*[([]\s*(?:employees?|staff|associates?|personnel)\s+(?:only|entrance|access)\s*[)\]]/gi,'').replace(/\s+[-–—|]\s+(?:employees?|staff)\s+(?:only|entrance)\s*$/i,'').trim()||name
 export function organizations(listing:Listing,leads:Lead[],facts:Record<string,Research>,radius:number,customers:CateCustomer[]=[]){
  const seen=new Set<string>()
- const valid=leads.filter(l=>{
+ const valid=leads.map(l=>({...l,name:tidyName(l.name)})).filter(l=>{
    if(!l.placeId||l.placeId===listing.placeId||seen.has(l.placeId)||!(l.distanceMiles>=0&&l.distanceMiles<=radius)||competitor(l)||clean(l.name)===clean(listing.name))return false
    seen.add(l.placeId)
    return true

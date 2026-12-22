@@ -65,14 +65,16 @@ test('published individual address keeps its own source and untrusted staff page
 test('tasting reasons and shortlist use identical eligibility, including service and location holds',()=>{
  const p={...inferProfile(listing),portable:true,events:false,balanced:false}
  const check=(type,assessment={},d=3,kitchen=p)=>scoreLeads(listing,kitchen,[lead('test',type,d)],{test:{...research,assessment:{buys_food:'unknown',signals:[],score_adjust:0,...assessment}}},30)
- for(const result of [check('wedding_venue',{buys_food:'strong'}),check('hospital',{site_mismatch:true}),check('hospital',{buys_food:'against'}),check('hospital',{},11),check('law_firm',{headcount:{value:200,what:'beds'}}),check('hospital',{},1,{...p,portable:false})]){
+ for(const result of [check('wedding_venue',{buys_food:'strong'}),check('hospital',{site_mismatch:true}),check('hospital',{buys_food:'against'}),check('hospital',{},11),check('insurance_agency',{headcount:{value:200,what:'beds'}}),check('hospital',{},1,{...p,portable:false})]){
    assert.equal(result.samples.size,0)
    assert.equal(result.rows[0].drop.eligible,false)
  }
  const selected=check('law_firm',{headcount:{value:30,what:'employees'}})
  assert.ok(selected.samples.has('test'))
  assert.match(selected.rows[0].drop.reason,/30 employees/)
- assert.equal(selected.rows[0].drop.points,selected.rows[0].score+4)
+ assert.equal(selected.rows[0].drop.points,selected.rows[0].score+15+4)
+ assert.equal(selected.rows[0].drop.lane,'office')
+ assert.match(selected.rows[0].drop.math,/of 139 points/)
  assert.ok(selected.rows[0].drop.score<=100)
 })
 test('same-priority sample candidates prefer the person with a named organizer',()=>{
@@ -101,9 +103,11 @@ test('distinct opportunities, repeat evidence, safety holds and sample costs',()
  assert.equal(result.picks[0].row.lead.placeId,'project')
  assert.equal(new Set(result.picks.map(x=>x.row.lead.placeId)).size,3)
  assert.ok(result.picks.every(x=>x.why&&x.move&&!x.row.opportunity.held))
- assert.ok(!result.samples.has('blocked')&&!result.samples.has('closing'))
+ assert.ok(!result.samples.has('blocked'))
  assert.ok(result.samples.has('project'))
- assert.match(result.rows.find(x=>x.lead.placeId==='closing').drop.reason,/25/)
+ // Title offices reorder for closings: eligible without a reported headcount when the kitchen does drop-off.
+ assert.ok(result.samples.has('closing'))
+ assert.match(result.rows.find(x=>x.lead.placeId==='closing').drop.reason,/recurring office lunch/i)
 })
 test('menu tiers overlap without double-counting a price match',()=>{
  const p={...inferProfile(listing),budget:'value',portable:true}
@@ -222,4 +226,32 @@ test('local school suffix is dropped only if the base organization is also liste
  const names=['New Heights Academy of Nashville','New Heights Academy','New Heights Academy of West City']
  const rows=scoreLeads(listing,inferProfile(listing),names.map((name,i)=>({...lead('s'+i,'school',1),name})),{},10).rows
  assert.deepEqual(rows.map(r=>r.locations.length).sort(),[1,2])
+})
+
+test('sample list keeps spots for office lunches and institutions in a versatile kitchen',()=>{
+ const p={...inferProfile(listing),portable:true,events:true,balanced:false}
+ const leads=[...Array.from({length:8},(_,i)=>lead('h'+i,i%2?'hospital':'university',2+i/10)),...['title_closing','law_firm','accounting_firm','finance','health_admin'].map((t,i)=>({...lead('o'+i,t,3),name:'Firm '+'abcde'[i]}))]
+ leads.forEach((l,i)=>{l.name=l.name+' '+i})
+ const res=scoreLeads(listing,p,leads,{},10)
+ const lanes=[...res.samples].map(id=>res.rows.find(r=>r.lead.placeId===id).drop.lane)
+ assert.ok(lanes.filter(x=>x==='office').length>=4)
+ assert.ok(lanes.filter(x=>x==='institution').length>=4)
+})
+test('preschools, elementary schools and long-term care hospitals are held from samples',()=>{
+ const p={...inferProfile(listing),portable:true,events:true}
+ const res=scoreLeads(listing,p,[{...lead('a','school',1),name:'The Gardner School of Midtown'},{...lead('b','school',1),name:'Churchwell Elementary School'},{...lead('c','hospital',1),name:'Select Specialty Hospital - Nashville'}],{},10)
+ assert.equal(res.samples.size,0)
+ assert.ok(res.rows.every(r=>!r.drop.eligible))
+})
+test('own customer list flags matches as win-back and keeps them out of samples and picks',()=>{
+ const p={...inferProfile(listing),portable:true,events:true}
+ const own=[{name:'Riverbend Title',key:'riverbendtitle',domain:'',restaurant:'Fictional Trattoria',orders:9,last:'2025-04-01'}]
+ const res=scoreLeads(listing,p,[{...lead('a','title_closing',1),name:'Riverbend Title'},{...lead('b','hospital',2),name:'Northfield Hospital'}],{a:research,b:research},10,[],own)
+ const row=res.rows.find(r=>r.lead.placeId==='a')
+ assert.equal(row.customer.orders,9)
+ assert.equal(row.drop.eligible,false)
+ assert.match(row.drop.reason,/Win them back/)
+ assert.ok(!res.samples.has('a'))
+ assert.ok(res.picks.every(x=>x.row.lead.placeId!=='a'))
+ assert.equal(res.rows.length,2)
 })

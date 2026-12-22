@@ -167,3 +167,9 @@ details[open] summary{margin-bottom:12px}
 .setup small{flex:1;min-width:180px}
 .cook .detail,.cook .list{scroll-margin-bottom:100px}
 @media(max-width:820px){.cook main{padding-right:0}.cook .detail{padding-bottom:84px}}
+
+/* Operator's own customer list */
+.cook .ownList{display:flex;flex-wrap:wrap;align-items:center;gap:.5rem 1rem;margin:.5rem 0 1rem}
+.cook .ownList label.secondary{cursor:pointer}
+.cook i.customer{font-style:normal;font-weight:600;color:#7a4b00;background:#fff3d6;border-radius:999px;padding:.05rem .5rem;margin-right:.35rem}
+.cook .customerNote{background:#fff3d6;border-left:3px solid #d99a00;padding:.6rem .8rem;border-radius:6px}
