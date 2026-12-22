@@ -42,3 +42,12 @@ export function saveFile(data:unknown,name:string){
  a.click()
  setTimeout(()=>URL.revokeObjectURL(a.href),2000)
 }
+
+export const guidance={
+ open:['Outside catering allowed','When groups book a meeting, do you share lunch recommendations with the organizer?'],
+ approval:['Approval mentioned','What steps would we need to take to join your approved catering list?'],
+ preferred:['Preferred caterers mentioned','Who reviews new lunch options for your preferred caterer list?'],
+ restricted:['Restriction found','Hold outreach until you confirm which events the restriction covers.'],
+ conflict:['Conflicting rules','Hold outreach and confirm which policy applies to the room and event.'],
+ unknown:['Policy unclear','Can groups bring in an outside caterer for meetings, and who handles those requests?']
+}

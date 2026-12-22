@@ -10,6 +10,7 @@ import {assessOrganization,OTHERS_PAGE} from './assessment.mjs'
 
 export const CONTACT_FIELDS=['id','displayName','formattedAddress','websiteUri','nationalPhoneNumber'].join(',')
 // Pages that list people (for contacts) and pages that show gatherings (for the assessment).
+const POLICY_HINT=/cater|vendor|food-and-beverage|rental-policies|venue-faq/i
 const EVIDENCE_HINT=/events?|calendar|seminars?|trainings?|classes|careers|jobs|join|weddings|private-events|rentals?|venue|facilities|meeting|conference|community|ministries/i
 const PAGE_HINT=/contact|about|team|staff|people|leadership|our-firm|attorneys|lawyers|providers|doctors|directory|management|administration|events|meetings|catering|private-dining|group-sales|faculty|office/i
 const MAX_BYTES=400_000
@@ -169,7 +170,8 @@ export async function researchProspect({placeId},{apiKey,fetch=globalThis.fetch,
   const dedupe=list=>[...new Map(list.map(l=>[l.href.origin+l.href.pathname.replace(/\/+$/,''),l.href.origin+l.href.pathname])).values()]
   const staffLink=l=>Number(/\b(team|staff|leadership|directory|people|management|administration)\b/i.test(l.href.pathname+' '+l.text))
   const peoplePages=dedupe(peopleLinks.sort((a,b)=>staffLink(b)-staffLink(a))).slice(0,4)
-  const unique=[...peoplePages,...dedupe(evidence).filter(u=>!peoplePages.includes(u)).slice(0,2)]
+  const policyLinks=links.filter(l=>!OTHERS_PAGE.test(l.href.pathname)&&!/[.]pdf$/i.test(l.href.pathname)&&POLICY_HINT.test(l.href.pathname+' '+l.text))
+  const unique=[...peoplePages,...dedupe([...policyLinks,...evidence]).filter(u=>!peoplePages.includes(u)).slice(0,2)]
   const more=await Promise.all(unique.map(u=>fetchPage(u,{fetch,lookup}).catch(()=>null)))
   pages.push(...more.filter(Boolean))
  }

@@ -1,6 +1,6 @@
 # Let Cate Cook | Project handoff
 
-**Last reviewed December 16, 2026.** Start here when joining the project. Update this file in the same change as any meaningful change to behavior, decisions, validation or priorities. Keep it short enough to read in one pass.
+**Last reviewed December 22, 2026.** Start here when joining the project. Update this file in the same change as any meaningful change to behavior, decisions, validation or priorities. Keep it short enough to read in one pass.
 
 **Goal and status:** read `docs/ROADMAP.md` first (the eight steps, where each stands, and what comes next).
 
@@ -11,6 +11,10 @@ Zack tests changes on main. Work directly on main, push finished changes to main
 1. Read the latest `AGENTS.md` on the branch you are working on. Check `git status -sb` and `git log -5 --oneline`. Preserve work in progress.
 2. Check which version you have below. Verify relevant code and tests before relying on a status claim. Flag discrepancies and correct the handoff.
 3. Use the current request to choose the task. If asked to continue without further direction, prioritize the public restaurant experience on main.
+
+## December 22 · main
+
+Partner view prioritizes published catering policy clues, quotes linked evidence and adapts outreach. Restrictions or conflicting signals hold outreach. Website rules scan selected HTML only. Practice checker uses pasted text locally. Confirm event-specific eligibility with the venue.
 
 ## December 16 · main · buyer and partner channels
 

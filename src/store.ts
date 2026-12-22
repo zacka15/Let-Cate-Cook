@@ -25,6 +25,7 @@ export type Signal = { kind: string; label: string; weight: number; match: strin
 export type Measure = { value: number; what: string; quote: string; source: string }
 // What the organization's own website shows (server/assessment.mjs). Restaurant-agnostic.
 export type Assessment = {
+  policy?: import('../server/venue-policy.mjs').Policy
   version: number; method: 'rules' | 'ai'; assessed_at: string
   buys_food: 'strong' | 'some' | 'none_found' | 'against' | 'unknown'; confidence: 'high' | 'medium' | 'low'
   score_adjust: number; signals: Signal[]; headcount: Measure | null; locations: Measure | null

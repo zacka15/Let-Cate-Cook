@@ -1,3 +1,4 @@
+import {policyHit,policyResult} from './venue-policy.mjs'
 // Base assessment of one organization from its own website, without AI.
 // Reads the pages research already fetched and records evidence: does this organization
 // buy food for groups, how big is it, what occasions does it run, and is anything against it.
@@ -24,7 +25,7 @@ export const SIGNALS=[
   re:/\b(board meetings?|staff meetings?|client meetings?|team meetings?|general meetings?|monthly meetings?|conference rooms?|boardroom|meeting (rooms?|space))\b/i},
  {kind:'events',label:'Runs events',weight:2,occasion:'events',
   re:/\b((staff|employee|teacher|nurse|volunteer|customer|client) appreciation|holiday part(y|ies)|luncheons?|galas?|fundraisers?|open houses?|banquets?|receptions?|conferences?(?! call)|retreats?|graduations?|ceremon(y|ies)|celebrations?|grand opening|awards? (night|dinner|ceremony)|tournaments?|homecoming|commencement|upcoming events|events calendar|annual (dinner|meeting|event|party))\b/i},
- {kind:'vendor_list',label:'Uses approved or preferred caterers',weight:3,occasion:'preferred_vendor',
+ {kind:'vendor_list',label:'Mentions catering rules or outside vendors',weight:3,occasion:'preferred_vendor',
   re:/\b(preferred|approved|recommended) (food vendors?|caterers?|catering partners?)\b|\boutside (caterers?|catering) (is |are )?(welcome|allowed|permitted)\b|\bbring (in )?your own caterer\b/i},
  {kind:'growth',label:'Growing or hiring',weight:1,occasion:null,
   re:/\b(we('| a)re hiring|now hiring|join our team|open positions|careers at|new (office|location|clinic|campus)|now open|expanding)\b/i},
@@ -62,7 +63,7 @@ function headline(line){
 const REVIEW_LINE=/\b(I|I'm|I've|my|me)\b.*\b(here|they|staff|recommend|experience|visit|thank)\b|★|⭐|\b\d(\.\d)? stars?\b/i
 
 function scan(pages){
- const found=[],seen=new Set()
+ const policies=[],found=[],seen=new Set()
  let headcount=null,locations=null
  for(const {url,html} of pages){
   let path='/';try{path=new URL(url).pathname}catch{/* keep '/' */}
@@ -70,6 +71,8 @@ function scan(pages){
   for(const raw of pageText(html)){
    const line=raw.trim();if(line.length<6||line.length>600)continue
    if(REVIEW_LINE.test(line))continue
+   const kind=policyHit(line)
+   if(kind&&!policies.some(h=>h.kind===kind))policies.push({kind,source:url,quote:line})
    const isHeadline=headline(line)
    const words=line.split(' ').length
    const contributed=/\b(pot[ -]?lucks?|bring (a|your own) (dish|lunch|food|meal)|provided by volunteers|donated (meals?|food|lunch)|volunteer[- ]prepared)\b/i.test(line)
@@ -95,7 +98,7 @@ function scan(pages){
    if(loc){const n=Number(loc[1]);if(n>=2&&n<=500&&(!locations||n>locations.value))locations={value:n,what:loc[2].toLowerCase(),quote:clip(line),source:url}}
   }
  }
- return {found,headcount,locations}
+ return {found,headcount,locations,policies}
 }
 
 const OCCASION_LABEL={rep_lunch:'Rep lunches',staff_appreciation:'Staff and team meals',training:'Trainings and seminars',meetings:'Meetings',events:'Events',preferred_vendor:'Preferred-caterer list'}
@@ -155,7 +158,7 @@ export function assessOrganization({pages=[],people=[],website='',name='',addres
   return {...base,buys_food:'unknown',confidence:'low',score_adjust:0,signals:[],headcount:null,locations:null,occasions:[],booker:null,site_mismatch:true,
    summary:`Google links ${name} to ${host}, which doesn't look like their own site, so it wasn't used as evidence. Find their real website or call.`}
  }
- const {found,headcount,locations}=scan(pages)
+ const {found,headcount,locations,policies}=scan(pages)
  const ours=stateOf(address),theirs=siteStates(pages,ours)
  const elsewhere=ours&&theirs.size>0&&!theirs.has(ours)?[...theirs].sort():null
  // Keep at most two quotes per kind, strongest kinds first.
@@ -163,6 +166,7 @@ export function assessOrganization({pages=[],people=[],website='',name='',addres
  for(const f of found){const list=perKind.get(f.kind)||[];if(list.length<2)list.push(f);perKind.set(f.kind,list)}
  const signals=[...perKind.values()].flat().sort((a,b)=>Math.abs(b.weight)-Math.abs(a.weight))
  const kinds=new Set(signals.map(s=>s.kind))
+ if(policies.some(h=>h.kind==='restricted'))kinds.add('no_outside_food')
  const positive=signals.filter(s=>s.weight>0),negative=signals.filter(s=>s.weight<0)
  const food=['catering','rep_lunch','staff_meals','vendor_list'].some(k=>kinds.has(k))
  const gatherings=['training','meetings','events'].filter(k=>kinds.has(k)).length
@@ -181,7 +185,7 @@ export function assessOrganization({pages=[],people=[],website='',name='',addres
  const booker=top?{name:top.name,title:top.title,email:top.email||null,source:top.source}:null
  const evidence=positive.length+negative.length
  const confidence=elsewhere?'low':evidence>=4&&pages.length>=2?'high':evidence>=2?'medium':'low'
- return {...base,buys_food,confidence,score_adjust,...(elsewhere?{located_elsewhere:elsewhere}:{}),
+ return {...base,...(!elsewhere?{policy:policyResult(policies)}:{}),buys_food,confidence,score_adjust,...(elsewhere?{located_elsewhere:elsewhere}:{}),
   signals:signals.map(({kind,label,weight,quote,source,match})=>({kind,label,weight,match,quote,source})),
   headcount,locations,occasions,booker,
   summary:(elsewhere?`Their site lists addresses in ${elsewhere.join(', ')}, not ${ours}: it may be a namesake or a head office, so it isn't scored. Check before reaching out. `:'')+summarize({buys_food,kinds,occasions,headcount,locations,booker,pages:pages.length})}
